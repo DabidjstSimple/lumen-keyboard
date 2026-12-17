@@ -1,0 +1,3193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05070F">
+<meta name="description" content="Lumen Keyboard — an interactive preview of a fluid, customizable Android keyboard.">
+<title>Lumen Keyboard — Interactive Preview</title>
+<style>
+:root {
+  --page-bg: #05070F;
+  --panel: #0D1224;
+  --panel-border: rgba(255, 255, 255, .08);
+  --text: #F2F4FF;
+  --muted: #8E98BD;
+  --accent: #7C5CFF;
+  --accent2: #2EE6FF;
+  --on-accent: #0B1020;
+  --font: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background: var(--page-bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(900px 620px at 6% 0%, rgba(124, 92, 255, .24), transparent 62%),
+    radial-gradient(820px 620px at 97% 8%, rgba(46, 230, 255, .13), transparent 62%),
+    radial-gradient(900px 720px at 52% 112%, rgba(255, 92, 168, .11), transparent 66%),
+    #05070F;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .55;
+  background-image: radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), transparent 68%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .85), transparent 68%);
+}
+
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.ico {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* Top bar                                                                                     */
+/* ------------------------------------------------------------------------------------------- */
+
+.topbar {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 22px 28px 10px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+
+.gem {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #7C5CFF, #2EE6FF);
+  box-shadow: 0 0 22px -2px rgba(124, 92, 255, .75);
+}
+
+.gem span { transform: rotate(-45deg); color: #0B1020; font-weight: 800; font-size: 10px; line-height: 1; }
+
+.brand-name { font-weight: 800; letter-spacing: .16em; font-size: 14px; }
+.brand-tag { font-size: 10px; letter-spacing: .18em; color: var(--muted); font-weight: 700; margin-left: -4px; margin-top: 2px; }
+
+.preview-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: rgba(255, 255, 255, .035);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #C9D0EC;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ADE80; box-shadow: 0 0 0 4px rgba(74, 222, 128, .14); animation: pulseDot 2s infinite; }
+.topbar-meta { font-size: 11.5px; color: #7E88AC; white-space: nowrap; }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Layout                                                                                      */
+/* ------------------------------------------------------------------------------------------- */
+
+.page {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 26px 28px 30px;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 412px 360px;
+  gap: 38px;
+  align-items: start;
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* Intro                                                                                       */
+/* ------------------------------------------------------------------------------------------- */
+
+.intro { padding-top: 26px; max-width: 470px; }
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .18em;
+  color: #A99BFF;
+}
+
+.eyebrow-line { width: 26px; height: 1px; background: linear-gradient(90deg, #7C5CFF, transparent); }
+
+h1 {
+  margin: 0 0 20px;
+  font-size: clamp(48px, 4.6vw, 66px);
+  line-height: .96;
+  letter-spacing: -.045em;
+  font-weight: 800;
+}
+
+.grad-text {
+  background: linear-gradient(100deg, #A99BFF 0%, #7C5CFF 28%, #2EE6FF 74%, #B6FFF1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lede { margin: 0 0 18px; max-width: 430px; font-size: 15px; line-height: 1.62; color: #AEB7D6; }
+
+.try-hint {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  margin-bottom: 24px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(124, 92, 255, .09);
+  border: 1px solid rgba(124, 92, 255, .22);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #CDD4EE;
+}
+
+.try-hint strong { color: #fff; }
+.try-icon { width: 24px; height: 24px; margin-top: 1px; border-radius: 8px; flex: 0 0 auto; display: grid; place-items: center; color: #BFB4FF; background: linear-gradient(135deg, rgba(124, 92, 255, .35), rgba(46, 230, 255, .2)); }
+.try-icon .ico { width: 14px; height: 14px; }
+
+.features { list-style: none; margin: 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 13px; }
+.features li { display: flex; gap: 12px; align-items: flex-start; }
+
+.feature-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: #B9ADFF;
+  background: linear-gradient(145deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .02));
+  border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+
+.feature-icon .ico { width: 17px; height: 17px; }
+.features strong { display: block; margin-bottom: 2px; font-size: 13.5px; font-weight: 650; color: #F2F4FF; letter-spacing: -.01em; }
+.features small { display: block; font-size: 12px; line-height: 1.45; color: #8E98BD; }
+
+.intro-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .08); background: rgba(255, 255, 255, .03); font-size: 10.5px; color: #A7B0D0; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.chip .ico { width: 12px; height: 12px; }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Phone                                                                                       */
+/* ------------------------------------------------------------------------------------------- */
+
+.phone-stage { position: relative; width: 100%; height: 866px; }
+
+.phone {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: -206px;
+  width: 412px;
+  height: 866px;
+  padding: 11px;
+  border-radius: 58px;
+  background: linear-gradient(150deg, #343A52 0%, #0C0F1C 28%, #191E33 55%, #0A0D18 80%, #2A3046 100%);
+  box-shadow:
+    0 70px 130px -50px rgba(0, 0, 0, .95),
+    0 0 0 1px rgba(255, 255, 255, .09),
+    0 0 150px -45px var(--phone-glow, rgba(124, 92, 255, .7)),
+    inset 0 0 0 2px rgba(255, 255, 255, .045);
+}
+
+.phone::before { content: ""; position: absolute; right: -3px; top: 180px; width: 3px; height: 86px; border-radius: 0 3px 3px 0; background: linear-gradient(180deg, #2A3048, #151A2B); }
+.phone::after { content: ""; position: absolute; left: -3px; top: 150px; width: 3px; height: 54px; border-radius: 3px 0 0 3px; background: linear-gradient(180deg, #2A3048, #151A2B); }
+
+.phone-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 47px;
+  overflow: hidden;
+  background: #060810;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.status-bar {
+  position: relative;
+  flex: 0 0 44px;
+  height: 44px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 22px 0;
+  background: #070A13;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.status-time { width: 54px; letter-spacing: .01em; }
+
+.dynamic-island {
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  transform: translateX(-50%);
+  width: 104px;
+  height: 27px;
+  border-radius: 999px;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 9px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .04);
+}
+
+.lens { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #26355C, #070B16 70%); box-shadow: inset 0 0 0 1px rgba(70, 100, 180, .35); }
+
+.status-icons { display: flex; align-items: center; gap: 6px; }
+.signal { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
+.signal i { display: block; width: 3px; border-radius: 1px; background: #fff; }
+.signal i:nth-child(1) { height: 4px; }
+.signal i:nth-child(2) { height: 6px; }
+.signal i:nth-child(3) { height: 8.5px; }
+.signal i:nth-child(4) { height: 11px; }
+.status-ico { width: 15px; height: 15px; stroke-width: 2; }
+.battery { position: relative; display: block; width: 23px; height: 11.5px; border-radius: 3.5px; border: 1.4px solid rgba(255, 255, 255, .55); padding: 1.5px; }
+.battery::after { content: ""; position: absolute; right: -3.5px; top: 3px; width: 2px; height: 4.5px; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .5); }
+.battery i { display: block; width: 78%; height: 100%; border-radius: 1.5px; background: #fff; }
+
+/* Chat app ---------------------------------------------------------------------------------- */
+
+.chat-header {
+  flex: 0 0 58px;
+  height: 58px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: #070A13;
+  border-bottom: 1px solid rgba(255, 255, 255, .055);
+}
+
+.chat-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #FF8A5B, #FF4FA3 55%, #7C5CFF);
+  box-shadow: 0 4px 14px -4px rgba(255, 79, 163, .6);
+}
+
+.chat-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.chat-name { font-size: 14px; font-weight: 650; color: #F4F6FF; letter-spacing: -.01em; }
+.chat-status { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #8E98BD; }
+.chat-status i { width: 6px; height: 6px; border-radius: 50%; display: block; background: #4ADE80; box-shadow: 0 0 6px rgba(74, 222, 128, .8); }
+.chat-actions { display: flex; gap: 6px; }
+.chat-action { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #9AA4C8; background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .05); }
+.chat-action .ico { width: 15px; height: 15px; }
+
+.chat-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: radial-gradient(500px 300px at 80% 0%, rgba(124, 92, 255, .08), transparent 70%), #070A13;
+  scrollbar-width: none;
+}
+.chat-body::-webkit-scrollbar { display: none; }
+
+.day-chip { align-self: center; margin-bottom: 2px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .045); font-size: 10px; font-weight: 600; letter-spacing: .04em; color: #7C86A8; }
+
+.bubble {
+  max-width: 80%;
+  padding: 9px 13px;
+  border-radius: 19px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  letter-spacing: -.005em;
+  overflow-wrap: anywhere;
+  animation: bubbleIn .28s cubic-bezier(.2, .9, .3, 1.1) both;
+}
+.bubble.them { align-self: flex-start; background: rgba(255, 255, 255, .075); border: 1px solid rgba(255, 255, 255, .065); color: #EDF0FB; border-bottom-left-radius: 7px; }
+.bubble.me { align-self: flex-end; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent); border-bottom-right-radius: 7px; box-shadow: 0 8px 22px -12px var(--accent); font-weight: 500; }
+
+.typing { display: inline-flex; align-items: center; gap: 4px; padding: 12px 14px; }
+.typing i { display: block; width: 5px; height: 5px; border-radius: 50%; background: #AEB7D6; animation: typingDot 1.1s infinite ease-in-out; }
+.typing i:nth-child(2) { animation-delay: .15s; }
+.typing i:nth-child(3) { animation-delay: .3s; }
+
+.composer { flex: 0 0 auto; padding: 7px 12px 9px; background: #070A13; }
+.composer-box { display: flex; align-items: flex-end; gap: 8px; padding: 5px 6px 5px 15px; border-radius: 23px; background: rgba(255, 255, 255, .065); border: 1px solid rgba(255, 255, 255, .075); transition: border-color .2s, box-shadow .2s; }
+.composer-box:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 84px;
+  overflow-y: auto;
+  padding: 7px 0 6px;
+  font-size: 14px;
+  line-height: 1.42;
+  color: #F2F4FF;
+  white-space: pre-wrap;
+  word-break: break-word;
+  scrollbar-width: none;
+}
+.composer-input::-webkit-scrollbar { display: none; }
+.composer-placeholder { color: rgba(255, 255, 255, .34); pointer-events: none; }
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin: 0 1px 0 0;
+  border-radius: 2px;
+  vertical-align: -.16em;
+  background: var(--accent2);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent2) 60%, transparent);
+  animation: caretBlink 1.05s steps(1) infinite;
+}
+
+.send-btn {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: var(--on-accent);
+  cursor: pointer;
+  transition: transform .18s cubic-bezier(.2, 1.6, .4, 1), opacity .2s, filter .2s;
+}
+.send-btn .ico { width: 16px; height: 16px; stroke-width: 2.2; }
+.send-btn:hover:not(:disabled) { transform: scale(1.06); filter: brightness(1.06); }
+.send-btn:active:not(:disabled) { transform: scale(.94); }
+.send-btn:disabled { opacity: .28; cursor: default; filter: saturate(.4); }
+
+/* Keyboard ---------------------------------------------------------------------------------- */
+
+.keyboard {
+  position: relative;
+  flex: 0 0 auto;
+  height: var(--kb-total-h, 308px);
+  overflow: hidden;
+  z-index: 3;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: linear-gradient(180deg, var(--kb-bg-top, #070A18), var(--kb-bg-bottom, #101330));
+  transition: height .22s cubic-bezier(.2, .8, .2, 1);
+}
+
+.kb-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.blob { position: absolute; border-radius: 50%; filter: blur(4px); opacity: calc(.52 + var(--kb-flow, 0) * .45); will-change: transform; }
+.b1 { width: 320px; height: 320px; left: -110px; top: -120px; background: radial-gradient(circle, color-mix(in srgb, var(--kb-accent) 62%, transparent) 0%, transparent 68%); animation: drift1 16s ease-in-out infinite alternate; }
+.b2 { width: 300px; height: 300px; right: -120px; top: -40px; background: radial-gradient(circle, color-mix(in srgb, var(--kb-accent2) 46%, transparent) 0%, transparent 68%); animation: drift2 19s ease-in-out infinite alternate; }
+.b3 { width: 340px; height: 340px; left: 25%; bottom: -220px; background: radial-gradient(circle, color-mix(in srgb, var(--kb-accent) 34%, var(--kb-accent2) 30%) 0%, transparent 68%); animation: drift3 22s ease-in-out infinite alternate; }
+.keyboard[data-anim="0"] .blob { animation-play-state: paused; opacity: .36; }
+.keyboard[data-anim="1"] .blob { animation-duration: 26s; }
+.keyboard[data-anim="3"] .blob { animation-duration: 11s; }
+
+.kb-dots { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(var(--kb-dot, rgba(255, 255, 255, .07)) 1px, transparent 1px); background-size: 24px 24px; }
+.fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+.kb-fx-layer { position: absolute; inset: 0; z-index: 6; overflow: hidden; pointer-events: none; }
+
+.kb-content {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  margin: 0 auto;
+  padding: 5px 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: width .28s cubic-bezier(.2, .8, .2, 1), margin .28s cubic-bezier(.2, .8, .2, 1);
+}
+.keyboard[data-onehand="1"] .kb-content { width: 84%; margin-left: 7px; margin-right: auto; }
+.keyboard[data-onehand="2"] .kb-content { width: 84%; margin-left: auto; margin-right: 7px; }
+
+.kb-toolbar { flex: 0 0 40px; height: 40px; display: flex; align-items: center; gap: 4px; }
+.kb-brand { flex: 0 0 auto; width: 58px; display: flex; align-items: center; gap: 6px; padding-left: 3px; }
+.gem-sm { width: 14px; height: 14px; border-radius: 3.5px; box-shadow: 0 0 14px -1px color-mix(in srgb, var(--kb-accent) 70%, transparent); }
+.gem-sm span { font-size: 7.5px; }
+.kb-wordmark { font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--kb-key-text); opacity: .92; white-space: nowrap; }
+.keyboard.onehand .kb-brand { width: 26px; }
+.keyboard.onehand .kb-wordmark { display: none; }
+
+.flow-chip {
+  flex: 0 0 auto;
+  width: 66px;
+  height: 24px;
+  margin-right: auto;
+  padding: 0 7px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--kb-accent) 82%, var(--kb-key-text));
+  background: color-mix(in srgb, var(--kb-accent) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kb-accent) 28%, transparent);
+  font-size: 9.2px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  transition: background .25s, border-color .25s;
+}
+.flow-chip.active { background: color-mix(in srgb, var(--kb-accent) 20%, transparent); border-color: color-mix(in srgb, var(--kb-accent) 50%, transparent); }
+.flow-dot { width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: var(--kb-accent); animation: flowPulse 1.6s ease-in-out infinite; }
+.flow-chip.private .flow-dot { background: #FFB86B; }
+
+.kb-tools { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 2px; }
+
+.tool-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  color: color-mix(in srgb, var(--kb-key-text) 90%, transparent);
+  background: color-mix(in srgb, var(--kb-panel) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kb-key-text) 9%, transparent);
+  transition: transform .32s cubic-bezier(.2, 1.7, .35, 1), background .18s, color .18s, border-color .18s;
+  -webkit-tap-highlight-color: transparent;
+}
+.tool-btn .ico { width: 16px; height: 16px; stroke-width: 1.8; }
+.tool-btn.is-down { transform: scale(.9); transition-duration: .08s; background: color-mix(in srgb, var(--kb-panel) 100%, transparent); border-color: color-mix(in srgb, var(--kb-key-text) 25%, transparent); }
+.tool-btn.active { background: linear-gradient(135deg, var(--kb-accent), var(--kb-accent2)); color: var(--kb-on-accent); border-color: transparent; box-shadow: 0 4px 14px -6px var(--kb-accent); }
+
+.kb-strip { flex: 0 0 34px; height: 34px; display: flex; gap: 6px; }
+.keyboard.panel-open .kb-strip { display: none; }
+
+.sugg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13.2px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: color-mix(in srgb, var(--kb-key-text) 92%, transparent);
+  background: color-mix(in srgb, var(--kb-panel) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kb-key-text) 7%, transparent);
+  transition: transform .32s cubic-bezier(.2, 1.7, .35, 1), background .16s, color .16s, border-color .16s;
+  -webkit-tap-highlight-color: transparent;
+}
+.sugg.is-down { transform: scale(.96); background: color-mix(in srgb, var(--kb-panel) 92%, transparent); }
+.sugg.flash { background: linear-gradient(135deg, var(--kb-accent), var(--kb-accent2)); color: var(--kb-on-accent); border-color: transparent; }
+
+.kb-rows { flex: 0 0 auto; display: flex; flex-direction: column; gap: 7px; }
+.kb-rows.panel-mode { flex: 1 1 auto; min-height: 0; gap: 0; }
+.kb-row { flex: 0 0 auto; display: flex; gap: 5px; height: var(--kb-key-h, 48px); }
+.key-spacer { flex: .5 1 0%; visibility: hidden; pointer-events: none; }
+
+.key {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: var(--kb-key-h, 48px);
+  padding: 0;
+  border-radius: min(var(--kb-radius, 16px), calc(var(--kb-key-h, 48px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 20.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--kb-key-text);
+  background: linear-gradient(180deg, var(--kb-key-top), var(--kb-key-bottom));
+  border: 1px solid var(--kb-border, rgba(255, 255, 255, .09));
+  box-shadow: 0 2px 0 var(--kb-shadow, rgba(0, 0, 0, .35));
+  transition: transform .36s cubic-bezier(.2, 1.75, .35, 1), background .16s, border-color .16s, box-shadow .2s, color .16s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.key.is-down {
+  z-index: 2;
+  transform: scale(.92);
+  transition-duration: .075s;
+  transition-timing-function: cubic-bezier(.2, .8, .3, 1);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--kb-accent) 26%, var(--kb-key-top)), var(--kb-key-bottom));
+  border-color: var(--kb-accent);
+  box-shadow: 0 0 0 1px var(--kb-accent), 0 0 24px -6px var(--kb-accent), inset 0 0 18px -8px var(--kb-accent);
+}
+.key.accent-key { background: linear-gradient(135deg, var(--kb-accent), var(--kb-accent2)); color: var(--kb-on-accent); border-color: transparent; box-shadow: 0 4px 16px -8px var(--kb-accent); }
+.key.accent-key.is-down { background: linear-gradient(135deg, color-mix(in srgb, var(--kb-accent) 82%, #fff), var(--kb-accent2)); box-shadow: 0 0 0 1px #fff, 0 0 26px -4px var(--kb-accent2); }
+.key .ico { width: 23px; height: 23px; stroke-width: 1.9; pointer-events: none; }
+.key.small-label { font-size: 12.5px; font-weight: 750; letter-spacing: .02em; }
+.key.enter { font-size: 12.5px; font-weight: 800; letter-spacing: .05em; }
+.key.space { flex-direction: column; gap: 3px; }
+.space-mark { display: block; width: 30px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--kb-accent), var(--kb-accent2)); opacity: .6; }
+.space-word { font-size: 7.6px; font-weight: 800; letter-spacing: .18em; line-height: 1; color: var(--kb-key-muted); opacity: .72; }
+.key.shift.locked::after { content: ""; position: absolute; left: 50%; bottom: 8px; width: 9px; height: 2px; border-radius: 2px; background: currentColor; transform: translateX(-50%); opacity: .9; }
+.key.enter .ico { width: 24px; height: 24px; }
+.key.enter:not(.accent-key) { background: linear-gradient(180deg, var(--kb-key-top), var(--kb-key-bottom)); color: var(--kb-key-text); }
+
+.key.enter-anim { animation: keyIn .36s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: var(--d, 0ms); }
+.keyboard[data-anim="0"] .key.enter-anim { animation: none; }
+
+.ripple {
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--kb-accent, #7C5CFF) 45%, transparent) 0%, transparent 68%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--kb-accent, #7C5CFF) 60%, transparent);
+  transform: translate(-50%, -50%) scale(0);
+  opacity: .85;
+  animation: rippleOut .52s cubic-bezier(.2, .7, .2, 1) forwards;
+}
+.key.accent-key .ripple, .tool-btn.active .ripple, .sugg.flash .ripple {
+  background: radial-gradient(circle, rgba(255, 255, 255, .5), transparent 68%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .6);
+}
+
+.key-popup {
+  position: absolute;
+  z-index: 8;
+  height: 46px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 100%;
+  background: linear-gradient(135deg, var(--kb-accent), var(--kb-accent2));
+  color: var(--kb-on-accent);
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 12px 26px -8px rgba(0, 0, 0, .55), 0 0 26px -8px var(--kb-accent);
+  animation: popIn .2s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.key-popup::after { content: ""; position: absolute; left: 50%; bottom: -4px; z-index: -1; width: 11px; height: 11px; border-radius: 2px; background: var(--kb-accent2); transform: translateX(-50%) rotate(45deg); }
+.key-popup.out { animation: popOut .12s ease-in both; }
+
+.scrub-pill {
+  position: absolute;
+  z-index: 9;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, var(--kb-accent), var(--kb-accent2));
+  color: var(--kb-on-accent);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .55), 0 0 22px -8px var(--kb-accent);
+}
+
+/* Panels ------------------------------------------------------------------------------------ */
+
+.panel-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; animation: panelIn .22s cubic-bezier(.2, .85, .3, 1) both; }
+.panel-body { flex: 1 1 auto; min-height: 0; }
+.panel-bar { flex: 0 0 44px; height: 44px; display: flex; gap: 5px; }
+.panel-bar .key { height: 44px; border-radius: min(var(--kb-radius, 16px), 22px); }
+
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(5, 1fr); gap: 2px; height: 100%; }
+.emoji-key {
+  position: relative;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 23px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+  transition: transform .28s cubic-bezier(.2, 1.7, .35, 1), background .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.emoji-key.is-down { transform: scale(.84); transition-duration: .08s; background: color-mix(in srgb, var(--kb-accent) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-accent) 55%, transparent); }
+
+.clip-list { height: 100%; display: flex; flex-direction: column; gap: 6px; }
+.clip-item {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: pointer;
+  color: var(--kb-key-text);
+  background: color-mix(in srgb, var(--kb-panel) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kb-key-text) 8%, transparent);
+  transition: border-color .15s, background .15s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.clip-item.is-down { background: color-mix(in srgb, var(--kb-panel) 96%, transparent); border-color: color-mix(in srgb, var(--kb-accent) 60%, transparent); }
+.clip-item.pinned::before { content: ""; position: absolute; left: 6px; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--kb-accent); }
+.clip-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .94; pointer-events: none; }
+.clip-act { position: relative; width: 32px; height: 32px; flex: 0 0 auto; padding: 0; border: none; border-radius: 10px; display: grid; place-items: center; overflow: hidden; cursor: pointer; background: transparent; color: color-mix(in srgb, var(--kb-key-text) 55%, transparent); transition: color .15s, transform .25s cubic-bezier(.2, 1.7, .35, 1), background .15s; -webkit-tap-highlight-color: transparent; }
+.clip-act .ico { width: 16px; height: 16px; stroke-width: 1.7; pointer-events: none; }
+.clip-act.pin.pinned { color: var(--kb-accent); }
+.clip-act.pin.pinned .ico { fill: currentColor; }
+.clip-act.is-down { transform: scale(.88); background: color-mix(in srgb, var(--kb-key-text) 8%, transparent); }
+
+.phrase-grid { height: 100%; display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(4, 1fr); gap: 6px 8px; }
+.phrase-key {
+  position: relative;
+  min-height: 0;
+  padding: 0 10px 0 17px;
+  border-radius: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 11.6px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: color-mix(in srgb, var(--kb-key-text) 94%, transparent);
+  background: color-mix(in srgb, var(--kb-panel) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kb-key-text) 8%, transparent);
+  transition: transform .3s cubic-bezier(.2, 1.7, .35, 1), border-color .15s, background .15s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.phrase-key::before { content: ""; position: absolute; left: 7px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: linear-gradient(180deg, var(--kb-accent), var(--kb-accent2)); }
+.phrase-key.is-down { transform: scale(.96); background: color-mix(in srgb, var(--kb-panel) 96%, transparent); border-color: color-mix(in srgb, var(--kb-accent) 60%, transparent); }
+
+.empty-state { height: 100%; padding: 0 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+.empty-badge { width: 46px; height: 46px; margin-bottom: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--kb-accent); background: color-mix(in srgb, var(--kb-accent) 16%, transparent); }
+.empty-badge .ico { width: 22px; height: 22px; }
+.empty-title { font-size: 14px; font-weight: 750; color: var(--kb-key-text); }
+.empty-sub { max-width: 260px; font-size: 11.5px; line-height: 1.4; color: var(--kb-key-muted); }
+
+.home-indicator { position: absolute; left: 50%; bottom: 5px; z-index: 10; width: 112px; height: 4px; border-radius: 4px; background: var(--kb-home, rgba(255, 255, 255, .55)); transform: translateX(-50%); opacity: .8; pointer-events: none; }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Live controls                                                                               */
+/* ------------------------------------------------------------------------------------------- */
+
+.controls {
+  position: sticky;
+  top: 20px;
+  align-self: start;
+  max-height: calc(100vh - 106px);
+  overflow-y: auto;
+  padding: 20px 18px 16px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(19, 24, 46, .94), rgba(10, 14, 28, .94));
+  border: 1px solid rgba(255, 255, 255, .085);
+  box-shadow: 0 34px 80px -40px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .16) transparent;
+}
+.controls::-webkit-scrollbar { width: 6px; }
+.controls::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 99px; }
+.controls.flash { animation: panelFlash .9s ease; }
+.controls-fade { display: none; position: sticky; bottom: 0; z-index: 2; height: 38px; margin: 0 -18px -16px; border-radius: 0 0 26px 26px; background: linear-gradient(180deg, rgba(9, 13, 26, 0), rgba(9, 13, 26, .97) 78%); pointer-events: none; }
+.controls.has-more .controls-fade { display: block; }
+
+.controls-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.controls-title { font-size: 16px; font-weight: 750; letter-spacing: -.015em; }
+.controls-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+.reset-btn { padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); color: #C8D0EC; font: 600 11.5px var(--font); cursor: pointer; transition: all .18s; }
+.reset-btn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.reset-btn:active { transform: scale(.95); }
+
+.ctrl-block { padding: 14px 0 2px; border-top: 1px solid rgba(255, 255, 255, .065); }
+.ctrl-label { margin-bottom: 10px; font-size: 10.5px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: #8E98BD; }
+.ctrl-note { margin-top: 8px; font-size: 10.8px; line-height: 1.45; color: #737D9F; }
+
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.theme-card {
+  position: relative;
+  height: 74px;
+  padding: 9px 10px;
+  border-radius: 16px;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--card-text);
+  background: linear-gradient(160deg, var(--card-top), var(--card-bottom));
+  border: 1px solid rgba(255, 255, 255, .1);
+  transition: transform .18s, box-shadow .2s, border-color .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.theme-card:hover { transform: translateY(-1px); }
+.theme-card:active { transform: scale(.97); }
+.theme-card.selected { border-color: transparent; box-shadow: 0 0 0 2px var(--accent), 0 10px 26px -12px var(--accent); }
+.tc-name { display: block; padding-right: 16px; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -.005em; }
+.tc-keys { position: absolute; left: 10px; bottom: 9px; display: flex; gap: 4px; }
+.mini-key { display: block; width: 14px; height: 14px; border-radius: 4.5px; }
+.mini-key.k1 { background: var(--card-key1); }
+.mini-key.k2 { background: var(--card-key2); }
+.mini-key.k3 { background: var(--card-accent); }
+.theme-card.selected .mini-key.k3 { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.tc-check { position: absolute; right: 8px; top: 8px; width: 16px; height: 16px; border-radius: 50%; display: none; align-items: center; justify-content: center; color: var(--on-accent); background: var(--accent); }
+.tc-check .ico { width: 10px; height: 10px; stroke-width: 3; }
+.theme-card.selected .tc-check { display: flex; }
+
+.accent-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 2px; }
+.accent-swatch { position: relative; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: #fff; transition: transform .18s cubic-bezier(.2, 1.6, .4, 1), box-shadow .18s; -webkit-tap-highlight-color: transparent; }
+.accent-swatch:hover { transform: scale(1.08); }
+.accent-swatch.selected { box-shadow: 0 0 0 2px #0E1328, 0 0 0 4px #fff; }
+.accent-swatch .ico { width: 14px; height: 14px; stroke-width: 2.6; opacity: 0; transition: opacity .15s; }
+.accent-swatch.selected .ico { opacity: 1; }
+
+.sliders { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+.slider-row { display: flex; flex-direction: column; gap: 2px; }
+.slider-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: #E8ECFF; }
+.slider-val { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 4px 0 0; background: transparent; cursor: pointer; --fill: 50%; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: linear-gradient(90deg, var(--accent) 0 var(--fill), rgba(255, 255, 255, .1) var(--fill) 100%); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); transition: transform .15s; }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 99px; background: rgba(255, 255, 255, .1); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 99px; background: var(--accent); }
+input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: none; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+
+.segmented { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: #0B1022; border: 1px solid rgba(255, 255, 255, .07); }
+.seg { flex: 1; padding: 9px 4px; border: none; border-radius: 11px; background: transparent; color: #98A2C8; font: 600 12px var(--font); white-space: nowrap; cursor: pointer; transition: background .22s, color .22s, box-shadow .22s, transform .18s; }
+.seg:active { transform: scale(.96); }
+.seg.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent); box-shadow: 0 4px 14px -5px var(--accent); }
+
+.toggles { padding-bottom: 2px; }
+.toggle-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border: none; border-bottom: 1px solid rgba(255, 255, 255, .055); background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.toggle-row:last-child { border-bottom: none; padding-bottom: 4px; }
+.toggle-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.toggle-title { font-size: 13px; font-weight: 600; letter-spacing: -.005em; color: #EEF1FF; }
+.toggle-sub { font-size: 10.8px; line-height: 1.35; color: #7F89AB; }
+.switch { position: relative; flex: 0 0 44px; width: 44px; height: 26px; border-radius: 999px; background: #29304F; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .3); transition: background .22s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .35); transition: transform .22s cubic-bezier(.2, 1.4, .4, 1); }
+.toggle-row[aria-checked="true"] .switch { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.toggle-row[aria-checked="true"] .switch::after { transform: translateX(18px); }
+
+.page-footer { max-width: 1380px; margin: 0 auto; padding: 6px 28px 34px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; text-align: center; font-size: 11.5px; color: #697394; }
+.footer-dot { opacity: .5; }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Keyframes                                                                                   */
+/* ------------------------------------------------------------------------------------------- */
+
+@keyframes pulseDot { 0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .35); } 50% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0); } }
+@keyframes flowPulse { 0%, 100% { opacity: .55; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+@keyframes caretBlink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+@keyframes bubbleIn { from { opacity: 0; transform: translateY(7px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes typingDot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes drift1 { from { transform: translate(0, 0) scale(1); } to { transform: translate(70px, 36px) scale(1.12); } }
+@keyframes drift2 { from { transform: translate(0, 0) scale(1); } to { transform: translate(-64px, 42px) scale(1.1); } }
+@keyframes drift3 { from { transform: translate(0, 0) scale(1); } to { transform: translate(40px, -34px) scale(1.08); } }
+@keyframes rippleOut { 0% { transform: translate(-50%, -50%) scale(0); opacity: .9; } 100% { transform: translate(-50%, -50%) scale(3.4); opacity: 0; } }
+@keyframes keyIn { from { opacity: 0; transform: translateY(11px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes popIn { from { opacity: 0; transform: translateY(6px) scale(.6); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes popOut { to { opacity: 0; transform: translateY(4px) scale(.8); } }
+@keyframes panelIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes panelFlash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent), 0 34px 80px -40px rgba(0, 0, 0, .9); }
+  100% { box-shadow: 0 0 0 18px transparent, 0 34px 80px -40px rgba(0, 0, 0, .9); }
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* Responsive                                                                                  */
+/* ------------------------------------------------------------------------------------------- */
+
+@media (max-width: 1240px) {
+  .page { grid-template-columns: minmax(260px, 1fr) 412px 340px; gap: 28px; padding-left: 22px; padding-right: 22px; }
+  .topbar { padding-left: 22px; padding-right: 22px; }
+  .controls { padding: 18px 15px 14px; }
+  .accent-swatch { flex-basis: 29px; width: 29px; height: 29px; }
+}
+
+@media (max-width: 1120px) {
+  .topbar-meta { display: none; }
+  .page { grid-template-columns: minmax(0, 412px) minmax(0, 360px); justify-content: center; gap: 28px; }
+  .intro { grid-column: 1 / -1; max-width: 760px; justify-self: center; padding-top: 6px; text-align: center; }
+  .eyebrow { justify-content: center; }
+  .lede { margin-left: auto; margin-right: auto; }
+  .try-hint { max-width: 560px; margin-left: auto; margin-right: auto; text-align: left; }
+  .features { max-width: 680px; margin-left: auto; margin-right: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; text-align: left; }
+  .intro-chips { justify-content: center; }
+  .controls { position: static; max-height: none; overflow: visible; }
+  .controls-fade { display: none !important; }
+}
+
+@media (max-width: 840px) {
+  .page { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 20px; }
+  /* Let the interactive phone follow the intro copy directly, then the feature list and controls. */
+  .intro { display: contents; }
+  .eyebrow { order: 1; margin-bottom: 0; }
+  .intro h1 { order: 2; margin-bottom: 0; }
+  .lede { order: 3; margin-bottom: 0; }
+  .try-hint { order: 4; margin-bottom: 0; }
+  .phone-stage { order: 5; width: 100%; max-width: 412px; }
+  .features { order: 6; margin-bottom: 0; }
+  .intro-chips { order: 7; }
+  .controls { order: 8; width: 100%; max-width: 460px; }
+  h1 { font-size: 52px; }
+}
+
+@media (max-width: 480px) {
+  .topbar { padding: 16px 16px 4px; gap: 10px; }
+  .brand-tag { display: none; }
+  .preview-pill { padding: 6px 10px; font-size: 9.5px; letter-spacing: .08em; }
+  .page { padding: 16px 14px 24px; gap: 22px; }
+  .intro { padding-top: 8px; }
+  h1 { font-size: 46px; }
+  .features { grid-template-columns: 1fr; max-width: 360px; }
+  .phone-stage { height: 693px; max-width: 100%; }
+  .phone { transform: scale(.80); transform-origin: top center; }
+  .controls { max-width: 100%; }
+  .page-footer { padding: 0 18px 28px; }
+}
+
+@media (max-width: 380px) {
+  .preview-pill { display: none; }
+  .phone-stage { height: 641px; }
+  .phone { transform: scale(.74); }
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* iOS keycap mode                                                                             */
+/* ------------------------------------------------------------------------------------------- */
+
+:root { --ios-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI", Arial, sans-serif; }
+
+.keyboard[data-style="ios"] {
+  font-family: var(--ios-font);
+  background: linear-gradient(180deg, var(--kb-bg-top), var(--kb-bg-bottom));
+}
+.keyboard[data-style="ios"] .blob { opacity: calc(.16 + var(--kb-flow, 0) * .2); filter: blur(34px); }
+.keyboard[data-style="ios"] .kb-dots,
+.keyboard[data-style="ios"] .kb-motes,
+.keyboard[data-style="ios"] .ripple { display: none; }
+.keyboard[data-style="ios"] .kb-brand { display: none; }
+.keyboard[data-style="ios"] .flow-chip {
+  width: auto;
+  min-width: 64px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--kb-key-text) 7%, transparent);
+  border-color: transparent;
+  color: var(--kb-key-muted);
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.keyboard[data-style="ios"] .flow-chip.active { background: color-mix(in srgb, var(--kb-accent) 13%, transparent); border-color: transparent; color: var(--kb-accent); }
+.keyboard[data-style="ios"] .flow-chip.private { color: #FF9F0A; background: rgba(255, 159, 10, .14); }
+.keyboard[data-style="ios"] .tool-btn {
+  border-radius: 50%;
+  background: transparent;
+  border-color: transparent;
+  color: var(--kb-key-text);
+  opacity: .78;
+}
+.keyboard[data-style="ios"] .tool-btn .ico { width: 17px; height: 17px; stroke-width: 1.7; }
+.keyboard[data-style="ios"] .tool-btn.is-down { background: color-mix(in srgb, var(--kb-key-text) 10%, transparent); border-color: transparent; opacity: 1; transform: scale(.88); }
+.keyboard[data-style="ios"] .tool-btn.active { background: color-mix(in srgb, var(--kb-accent) 16%, transparent); border-color: transparent; color: var(--kb-accent); box-shadow: none; opacity: 1; }
+
+/* iOS suggestions: clean bar with hairline dividers */
+.keyboard[data-style="ios"] .kb-strip { gap: 0; }
+.keyboard[data-style="ios"] .sugg {
+  height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--kb-key-text);
+  font-family: var(--ios-font);
+  font-size: 14.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.keyboard[data-style="ios"] .sugg + .sugg {
+  background-image: linear-gradient(color-mix(in srgb, var(--kb-key-text) 17%, transparent), color-mix(in srgb, var(--kb-key-text) 17%, transparent));
+  background-repeat: no-repeat;
+  background-position: left 55%;
+  background-size: 1px 56%;
+}
+.keyboard[data-style="ios"] .sugg.is-down { transform: none; background: color-mix(in srgb, var(--kb-key-text) 8%, transparent); }
+.keyboard[data-style="ios"] .sugg.flash { background: color-mix(in srgb, var(--kb-accent) 16%, transparent); color: var(--kb-accent); border-color: transparent; }
+
+/* iOS keys */
+.keyboard[data-style="ios"] .key {
+  background: var(--kb-key-top);
+  border-color: transparent;
+  box-shadow: 0 1px 0 var(--kb-key-shadow);
+  color: var(--kb-key-text);
+  font-family: var(--ios-font);
+  font-size: 22.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  transition: transform .34s cubic-bezier(.2, 1.7, .35, 1), background .12s, box-shadow .14s, color .12s, filter .12s;
+}
+.keyboard[data-style="ios"] .key.fn {
+  background: linear-gradient(180deg, var(--kb-special-top), var(--kb-special-bottom));
+  color: var(--kb-special-text);
+}
+.keyboard[data-style="ios"] .key.shift.shift-active {
+  background: #FFFFFF;
+  color: #000000;
+}
+.keyboard[data-style="ios"] .key.accent-key {
+  background: var(--kb-accent);
+  color: #FFFFFF;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .22);
+}
+.keyboard[data-style="ios"] .key.is-down {
+  background: var(--kb-key-top);
+  border-color: transparent;
+  box-shadow: 0 1px 0 var(--kb-key-shadow);
+  transform: scale(.94) translateY(1px);
+  transition-duration: .07s;
+  filter: brightness(.9);
+}
+.keyboard[data-style="ios"] .key.fn.is-down { background: linear-gradient(180deg, var(--kb-special-top), var(--kb-special-bottom)); }
+.keyboard[data-style="ios"] .key.shift.shift-active.is-down { background: #F2F2F4; }
+.keyboard[data-style="ios"] .key.accent-key.is-down { background: var(--kb-accent); box-shadow: 0 1px 0 rgba(0, 0, 0, .22); }
+.keyboard[data-style="ios"] .key .ico { width: 22px; height: 22px; stroke-width: 1.7; }
+.keyboard[data-style="ios"] .key.small-label { font-size: 15.5px; font-weight: 400; letter-spacing: 0; }
+.keyboard[data-style="ios"] .key.enter { font-size: 13.5px; font-weight: 500; letter-spacing: .01em; }
+.keyboard[data-style="ios"] .key.enter .ico { width: 24px; height: 24px; }
+.keyboard[data-style="ios"] .key.space .space-mark,
+.keyboard[data-style="ios"] .key.space .space-word { display: none; }
+
+/* iOS keycap magnifier */
+.keyboard[data-style="ios"] .key-popup {
+  height: 50px;
+  min-width: 52px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--kb-key-top);
+  color: var(--kb-key-text);
+  font-family: var(--ios-font);
+  font-size: 27px;
+  font-weight: 400;
+  box-shadow: 0 9px 20px -5px rgba(0, 0, 0, .34), 0 2px 5px rgba(0, 0, 0, .18);
+  animation: popInIos .24s cubic-bezier(.2, 1.55, .4, 1) both;
+}
+.keyboard[data-style="ios"] .key-popup::after {
+  bottom: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--kb-key-top);
+  box-shadow: 3px 3px 6px -2px rgba(0, 0, 0, .18);
+}
+.keyboard[data-style="ios"] .key-popup.out { animation: popOut .12s ease-in both; }
+
+/* Specular sheen on Lumen keys */
+.keyboard:not([data-style="ios"]) .key::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(255, 255, 255, .26), transparent 46%);
+  opacity: 0;
+  transition: opacity .16s;
+}
+.keyboard:not([data-style="ios"]) .key.is-down::before { opacity: 1; }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Extra motion layer                                                                          */
+/* ------------------------------------------------------------------------------------------- */
+
+.kb-motes { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.kb-motes i {
+  position: absolute;
+  left: var(--x, 50%);
+  bottom: -10px;
+  width: var(--s, 2px);
+  height: var(--s, 2px);
+  border-radius: 50%;
+  background: var(--kb-accent2);
+  opacity: 0;
+  filter: blur(.3px);
+  animation: moteFloat var(--d, 11s) linear infinite;
+  animation-delay: var(--dl, 0s);
+}
+.keyboard[data-anim="0"] .kb-motes { display: none; }
+.keyboard[data-anim="1"] .kb-motes i { animation-duration: 18s; }
+
+.kb-theme-wash {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 72%, var(--kb-accent) 0%, transparent 68%);
+  transform-origin: 50% 72%;
+}
+.kb-theme-wash.wash { animation: themeWash .58s ease-out both; }
+.keyboard.theme-pop { animation: kbThemePop .44s cubic-bezier(.2, 1.15, .3, 1); }
+
+.sugg.sugg-in { animation: suggIn .26s cubic-bezier(.2, .9, .3, 1.25) both; }
+.kb-strip .sugg:nth-child(2).sugg-in { animation-delay: 34ms; }
+.kb-strip .sugg:nth-child(3).sugg-in { animation-delay: 68ms; }
+
+.panel-view .emoji-key { animation: emojiPop .3s cubic-bezier(.2, 1.5, .4, 1) both; animation-delay: calc(var(--i, 0) * 11ms); }
+.panel-view .clip-item { animation: clipIn .28s cubic-bezier(.2, .9, .3, 1.1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.panel-view .phrase-key { animation: phraseIn .3s cubic-bezier(.2, 1.2, .3, 1.1) both; animation-delay: calc(var(--i, 0) * 38ms); }
+.keyboard[data-anim="0"] .panel-view .emoji-key,
+.keyboard[data-anim="0"] .panel-view .clip-item,
+.keyboard[data-anim="0"] .panel-view .phrase-key,
+.keyboard[data-anim="0"] .sugg.sugg-in { animation: none; }
+
+.scrub-pill { animation: pillPop .22s cubic-bezier(.2, 1.6, .4, 1) both; }
+
+.send-btn { position: relative; }
+.send-btn.pulse::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid var(--accent2);
+  pointer-events: none;
+  animation: sendPulse .5s ease-out both;
+}
+
+/* Four-column theme grid */
+.theme-grid { grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.theme-card { height: 72px; padding: 8px; border-radius: 14px; }
+.tc-name { font-size: 10px; padding-right: 10px; white-space: nowrap; }
+.tc-keys { left: 8px; bottom: 8px; gap: 3px; }
+.mini-key { width: 12px; height: 12px; border-radius: 3.8px; }
+.tc-check { right: 5px; top: 5px; width: 13px; height: 13px; }
+.tc-check .ico { width: 8px; height: 8px; stroke-width: 3.2; }
+
+@keyframes keyIn {
+  0% { opacity: 0; transform: translateY(16px) scale(.86); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes popInIos {
+  from { opacity: 0; transform: translateY(8px) scale(.55); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes suggIn {
+  from { opacity: 0; transform: translateY(8px) scale(.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes emojiPop {
+  from { opacity: 0; transform: scale(.35); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes clipIn {
+  from { opacity: 0; transform: translateX(18px) scale(.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes phraseIn {
+  from { opacity: 0; transform: translateY(10px) scale(.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes themeWash {
+  0% { opacity: .72; transform: scale(.9); }
+  100% { opacity: 0; transform: scale(1.1); }
+}
+@keyframes kbThemePop {
+  0% { transform: scale(.986); filter: saturate(1.25); }
+  100% { transform: scale(1); filter: none; }
+}
+@keyframes moteFloat {
+  0% { opacity: 0; transform: translate(0, 0) scale(.8); }
+  12% { opacity: .5; }
+  75% { opacity: .22; }
+  100% { opacity: 0; transform: translate(18px, -360px) scale(1.15); }
+}
+@keyframes sendPulse {
+  from { transform: scale(1); opacity: .85; }
+  to { transform: scale(1.9); opacity: 0; }
+}
+@keyframes pillPop {
+  from { transform: translateX(-50%) scale(.62); opacity: 0; }
+  to { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+
+/* Keep the six-feature hero inside the fold on shorter laptop screens. */
+@media (min-width: 1121px) and (max-height: 900px) {
+  .features { gap: 9px; margin-bottom: 16px; }
+  .try-hint { margin-bottom: 18px; }
+  .lede { margin-bottom: 14px; }
+  .feature-icon { width: 30px; height: 30px; border-radius: 10px; }
+  .features small { line-height: 1.38; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="15" rx="2.6"/><rect x="9" y="2.8" width="6" height="4.2" rx="1.4" fill="currentColor" stroke="none"/><path d="M9 11.4h6M9 14.9h4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.5 5.2 13.2h5.6L10 21.5l8.4-11.3h-5.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="9" cy="10" r="1.15" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.15" fill="currentColor" stroke="none"/><path d="M8.2 14.2c.9 1.5 2.2 2.2 3.8 2.2s2.9-.7 3.8-2.2"/></symbol>
+  <symbol id="i-onehand" viewBox="0 0 24 24"><rect x="7" y="3.2" width="10" height="17.6" rx="3"/><rect x="10" y="16.2" width="4" height="1.6" rx=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M8.3 4.2h7.4l-1.3 5.2 2.3 2.9v1.3H7.3v-1.3l2.3-2.9z"/><path d="M12 13.6v6.6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M7 7l.9 12.2c.1 1 .9 1.8 2 1.8h4.2c1.1 0 1.9-.8 2-1.8L17 7M10.2 11v6M13.8 11v6"/></symbol>
+  <symbol id="i-shift" viewBox="0 0 24 24"><path d="M12 3.8 20 12.8h-4.6V20H8.6v-7.2H4z"/></symbol>
+  <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M8.8 5.5h10.4a2.3 2.3 0 0 1 2.3 2.3v8.4a2.3 2.3 0 0 1-2.3 2.3H8.8L2.8 12z"/><path d="m12.6 9.3 5 5.4M17.6 9.3l-5 5.4"/></symbol>
+  <symbol id="i-return" viewBox="0 0 24 24"><path d="M19.5 5.5v8.2H6M10 9.5l-4.2 4.2L10 17.9"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5.8 11.2 12 5l6.2 6.2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 3.8 9 4.4c.5.1.8.6.8 1.1l.2 2.3c0 .4-.2.8-.5 1L8 10.2a12.5 12.5 0 0 0 5.8 5.8l1.4-1.5c.3-.3.6-.5 1-.5l2.3.2c.5 0 1 .4 1.1.8l.6 2.4c.1.6-.2 1.2-.8 1.4-1.2.4-2.7.6-4.2.2C9.6 17.6 6.4 14.4 5 8.8c-.4-1.5-.2-3 .2-4.2.2-.6.8-.9 1.4-.8z"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="3"/><path d="m15.5 10.6 5-2.8v8.4l-5-2.8z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.8c.7 4.7 2.7 6.7 7.4 7.4-4.7.7-6.7 2.7-7.4 7.4-.7-4.7-2.7-6.7-7.4-7.4 4.7-.7 6.7-2.7 7.4-7.4z" fill="currentColor" stroke="none"/><path d="M18.8 15.8c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-trail" viewBox="0 0 24 24"><path d="M4 17c4.5 0 4.8-10 9.5-10S18 15 21 7"/><circle cx="4" cy="17" r="1.8" fill="currentColor" stroke="none"/><circle cx="13.5" cy="7" r="1.8" fill="currentColor" stroke="none"/><circle cx="21" cy="7" r="1.8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5M12 4v16"/></symbol>
+  <symbol id="i-vault" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10.5" rx="3"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14v2.6"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.2a8.8 8.8 0 1 0 0 17.6c1.4 0 2.2-.8 2.2-1.8 0-.6-.3-1-.6-1.4-.3-.4-.6-.8-.6-1.4 0-1 .8-1.8 2-1.8h1.6c2.2 0 4-1.8 4-4 0-4-3.8-7.2-8.6-7.2z"/><circle cx="8" cy="10.2" r="1.15" fill="currentColor" stroke="none"/><circle cx="11.5" cy="7.3" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.6" cy="8.6" r="1.15" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.2 2.8 7.8 7 9.8 4.2-2 7-5.6 7-9.8V5.8z"/><path d="m8.8 11.8 2.3 2.3 4.3-4.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2L18.8 6.8"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5c4.7-4.3 12.3-4.3 17 0M6.5 13c3.1-2.8 7.9-2.8 11 0M9.5 16.4c1.5-1.3 3.5-1.3 5 0"/><circle cx="12" cy="19" r="1.1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<header class="topbar">
+  <a class="brand" href="#" aria-label="Lumen Keyboard">
+    <span class="gem"><span>L</span></span>
+    <span class="brand-name">LUMEN</span>
+    <span class="brand-tag">KEYBOARD</span>
+  </a>
+  <div class="preview-pill"><span class="pulse-dot"></span>Interactive preview</div>
+  <div class="topbar-meta">Android 8.0+ · Local-first · No internet permission</div>
+</header>
+
+<main class="page">
+  <section class="intro">
+    <div class="eyebrow"><span class="eyebrow-line"></span>ANDROID KEYBOARD · v1.0</div>
+    <h1>Type in<br><span class="grad-text">motion.</span></h1>
+    <p class="lede">Lumen is a fluid, local-first keyboard with an iOS-clean keycap mode, living aurora light, springy key physics, and a studio for making every detail yours.</p>
+    <div class="try-hint">
+      <span class="try-icon"><svg class="ico"><use href="#i-spark"/></svg></span>
+      <span><strong>Try it now.</strong> Type on the phone, open the panels in the toolbar, and tune the live controls.</span>
+    </div>
+    <ul class="features">
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-smile"/></svg></span>
+        <span><strong>iOS Keycaps</strong><small>iOS Light &amp; Dark with keycap popups, lowercase letters and a clean predictive bar.</small></span>
+      </li>
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-spark"/></svg></span>
+        <span><strong>Aurora Flow</strong><small>Ambient light that brightens and quickens with your WPM.</small></span>
+      </li>
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-trail"/></svg></span>
+        <span><strong>Glide Trail</strong><small>A comet trail, shockwave rings, sparks and spring-back key physics.</small></span>
+      </li>
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-cursor"/></svg></span>
+        <span><strong>Flow Pad</strong><small>Swipe the spacebar to scrub the cursor, character by character.</small></span>
+      </li>
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-vault"/></svg></span>
+        <span><strong>Clip Vault &amp; Phrase Deck</strong><small>Pinned clipboard history and quick replies, kept on-device.</small></span>
+      </li>
+      <li>
+        <span class="feature-icon"><svg class="ico"><use href="#i-palette"/></svg></span>
+        <span><strong>Theme Studio</strong><small>Eight themes including iOS Light &amp; Dark, accent glow, key shape, height and motion levels.</small></span>
+      </li>
+    </ul>
+    <div class="intro-chips">
+      <span class="chip"><svg class="ico"><use href="#i-shield"/></svg>No internet permission</span>
+      <span class="chip">Kotlin · Canvas IME</span>
+      <span class="chip">8 themes · iOS mode</span>
+    </div>
+  </section>
+
+  <section class="phone-stage" aria-label="Interactive Lumen Keyboard phone preview">
+    <div class="phone" id="phone">
+      <div class="phone-screen">
+        <div class="status-bar">
+          <span class="status-time">9:41</span>
+          <div class="dynamic-island"><span class="lens"></span></div>
+          <div class="status-icons">
+            <span class="signal"><i></i><i></i><i></i><i></i></span>
+            <svg class="ico status-ico"><use href="#i-wifi"/></svg>
+            <span class="battery"><i></i></span>
+          </div>
+        </div>
+
+        <div class="chat-header">
+          <div class="chat-avatar">M</div>
+          <div class="chat-who">
+            <span class="chat-name">Maya Chen</span>
+            <span class="chat-status"><i></i>online</span>
+          </div>
+          <div class="chat-actions">
+            <span class="chat-action"><svg class="ico"><use href="#i-phone"/></svg></span>
+            <span class="chat-action"><svg class="ico"><use href="#i-video"/></svg></span>
+          </div>
+        </div>
+
+        <div class="chat-body" id="chatBody" aria-live="polite"></div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <div class="composer-input" id="composerInput" aria-label="Message preview"></div>
+            <button class="send-btn" id="sendBtn" type="button" aria-label="Send message">
+              <svg class="ico"><use href="#i-send"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="keyboard" id="keyboard" data-anim="2" data-onehand="0">
+          <div class="kb-aurora" aria-hidden="true">
+            <span class="blob b1"></span>
+            <span class="blob b2"></span>
+            <span class="blob b3"></span>
+          </div>
+          <div class="kb-dots" aria-hidden="true"></div>
+          <div class="kb-motes" id="kbMotes" aria-hidden="true"></div>
+          <canvas class="fx-canvas" id="fxCanvas" aria-hidden="true"></canvas>
+          <div class="kb-theme-wash" id="kbThemeWash" aria-hidden="true"></div>
+
+          <div class="kb-content">
+            <div class="kb-toolbar">
+              <div class="kb-brand">
+                <span class="gem gem-sm"><span>L</span></span>
+                <span class="kb-wordmark">LUMEN</span>
+              </div>
+              <div class="flow-chip" id="flowChip"><span class="flow-dot"></span><span id="flowText">READY</span></div>
+              <div class="kb-tools">
+                <button class="tool-btn" type="button" data-tool="clip" aria-label="Clip Vault"><svg class="ico"><use href="#i-clip"/></svg></button>
+                <button class="tool-btn" type="button" data-tool="phrase" aria-label="Phrase Deck"><svg class="ico"><use href="#i-bolt"/></svg></button>
+                <button class="tool-btn" type="button" data-tool="emoji" aria-label="Emoji"><svg class="ico"><use href="#i-smile"/></svg></button>
+                <button class="tool-btn" type="button" data-tool="onehand" aria-label="One-handed mode"><svg class="ico"><use href="#i-onehand"/></svg></button>
+                <button class="tool-btn" type="button" data-tool="settings" aria-label="Open Theme Studio controls"><svg class="ico"><use href="#i-tune"/></svg></button>
+              </div>
+            </div>
+
+            <div class="kb-strip" id="kbStrip">
+              <button class="sugg" type="button" data-index="0"></button>
+              <button class="sugg" type="button" data-index="1"></button>
+              <button class="sugg" type="button" data-index="2"></button>
+            </div>
+
+            <div class="kb-rows" id="kbRows"></div>
+          </div>
+
+          <div class="kb-fx-layer" id="kbFxLayer" aria-hidden="true"></div>
+        </div>
+
+        <div class="home-indicator" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="controls" id="controls" aria-label="Live customization controls">
+    <div class="controls-head">
+      <div>
+        <div class="controls-title">Live controls</div>
+        <div class="controls-sub">Every change applies instantly</div>
+      </div>
+      <button class="reset-btn" id="resetBtn" type="button">Reset</button>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-label">Theme</div>
+      <div class="theme-grid" id="themeGrid"></div>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-label">Accent glow</div>
+      <div class="accent-row" id="accentRow"></div>
+      <div class="ctrl-note">Auto follows each theme. Pick a colour to make the glow yours.</div>
+    </div>
+
+    <div class="ctrl-block sliders">
+      <div class="slider-row">
+        <div class="slider-head"><span>Corner radius</span><span class="slider-val" id="radiusVal">16 dp</span></div>
+        <input type="range" id="radiusRange" min="6" max="26" step="1" value="16" aria-label="Corner radius">
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Key height</span><span class="slider-val" id="heightVal">48 dp</span></div>
+        <input type="range" id="heightRange" min="44" max="56" step="1" value="48" aria-label="Key height">
+      </div>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-label">Animation</div>
+      <div class="segmented" data-group="animation">
+        <button class="seg" type="button" data-value="0">Off</button>
+        <button class="seg" type="button" data-value="1">Subtle</button>
+        <button class="seg active" type="button" data-value="2">Fluid</button>
+        <button class="seg" type="button" data-value="3">Wild</button>
+      </div>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-label">One-handed</div>
+      <div class="segmented" data-group="oneHand">
+        <button class="seg active" type="button" data-value="0">Center</button>
+        <button class="seg" type="button" data-value="1">Left</button>
+        <button class="seg" type="button" data-value="2">Right</button>
+      </div>
+    </div>
+
+    <div class="ctrl-block toggles" id="toggles">
+      <button class="toggle-row" type="button" role="switch" aria-checked="true" data-toggle="haptics">
+        <span class="toggle-copy"><span class="toggle-title">Haptic feedback</span><span class="toggle-sub">A soft tick on every key</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="false" data-toggle="sound">
+        <span class="toggle-copy"><span class="toggle-title">Key sounds</span><span class="toggle-sub">A quiet synthesized click</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="true" data-toggle="popups">
+        <span class="toggle-copy"><span class="toggle-title">Key popups</span><span class="toggle-sub">Magnified preview above the pressed key</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="false" data-toggle="numberRow">
+        <span class="toggle-copy"><span class="toggle-title">Number row</span><span class="toggle-sub">Keep digits above the letters</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="true" data-toggle="suggestions">
+        <span class="toggle-copy"><span class="toggle-title">Suggestions</span><span class="toggle-sub">Three on-device suggestions above the keys</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="true" data-toggle="doubleSpacePeriod">
+        <span class="toggle-copy"><span class="toggle-title">Double-space period</span><span class="toggle-sub">Tap space twice to end a sentence</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="true" data-toggle="autoCaps">
+        <span class="toggle-copy"><span class="toggle-title">Auto-capitalize</span><span class="toggle-sub">Start sentences with a capital letter</span></span><span class="switch"></span>
+      </button>
+      <button class="toggle-row" type="button" role="switch" aria-checked="false" data-toggle="incognito">
+        <span class="toggle-copy"><span class="toggle-title">Incognito mode</span><span class="toggle-sub">Pause learning, WPM stats and clipboard capture</span></span><span class="switch"></span>
+      </button>
+    </div>
+    <div class="controls-fade" aria-hidden="true"></div>
+  </aside>
+</main>
+
+<footer class="page-footer">
+  <span>Interactive prototype of the Lumen Keyboard Android app.</span>
+  <span class="footer-dot">·</span>
+  <span>Everything stays on-device. No accounts, no analytics, no network access.</span>
+</footer>
+<script>
+(() => {
+  'use strict';
+
+  // ---------------------------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------------------------
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const nowMs = () => performance.now();
+
+  function escapeHtml(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function hexToRgb(hex) {
+    let h = String(hex).replace('#', '');
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    const n = parseInt(h, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function rgbToHex(r, g, b) {
+    const to = (v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0');
+    return '#' + to(r) + to(g) + to(b);
+  }
+
+  function mixHex(a, b, t) {
+    const ca = hexToRgb(a);
+    const cb = hexToRgb(b);
+    const f = clamp(t, 0, 1);
+    return rgbToHex(ca.r + (cb.r - ca.r) * f, ca.g + (cb.g - ca.g) * f, ca.b + (cb.b - ca.b) * f);
+  }
+
+  function onColor(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum > 0.62 ? '#0B1020' : '#FFFFFF';
+  }
+
+  function rgba(hex, alpha) {
+    const { r, g, b } = hexToRgb(hex);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Data (mirrors the Kotlin app)
+  // ---------------------------------------------------------------------------------------------
+
+  const THEMES = [
+    { id: 'ios_light', name: 'iOS Light', bgTop: '#D3D6DC', bgBottom: '#C6CAD2', keyTop: '#FFFFFF', keyBottom: '#F7F7F9', keyText: '#000000', keyMuted: '#6E6E73', accent: '#007AFF', accent2: '#5AC8FA', panel: '#FFFFFF', isLight: true, specialTop: '#B3B8C2', specialBottom: '#A6ABB6', specialText: '#000000', isIos: true },
+    { id: 'ios_dark', name: 'iOS Dark', bgTop: '#2C2C2E', bgBottom: '#222224', keyTop: '#6B6B70', keyBottom: '#626267', keyText: '#FFFFFF', keyMuted: '#AEAEB2', accent: '#0A84FF', accent2: '#64D2FF', panel: '#3A3A3C', isLight: false, specialTop: '#424245', specialBottom: '#353538', specialText: '#FFFFFF', isIos: true },
+    { id: 'aurora', name: 'Aurora', bgTop: '#070A18', bgBottom: '#101330', keyTop: '#1D2448', keyBottom: '#141A34', keyText: '#F4F6FF', keyMuted: '#98A2C8', accent: '#7C5CFF', accent2: '#2EE6FF', panel: '#11162B', isLight: false },
+    { id: 'ember', name: 'Ember', bgTop: '#170A12', bgBottom: '#2B0E1B', keyTop: '#3B1D2E', keyBottom: '#27121F', keyText: '#FFF3EE', keyMuted: '#D9A9B4', accent: '#FF6B6B', accent2: '#FFB86B', panel: '#22101B', isLight: false },
+    { id: 'ocean', name: 'Ocean', bgTop: '#04121F', bgBottom: '#082A3A', keyTop: '#103449', keyBottom: '#0A2434', keyText: '#EFFBFF', keyMuted: '#86B4C6', accent: '#38BDF8', accent2: '#818CF8', panel: '#0A2231', isLight: false },
+    { id: 'matcha', name: 'Matcha', bgTop: '#07140F', bgBottom: '#0D241B', keyTop: '#17352A', keyBottom: '#0F261E', keyText: '#F1FFF8', keyMuted: '#8FB9A5', accent: '#4ADE80', accent2: '#D9F99D', panel: '#0D2119', isLight: false },
+    { id: 'neon', name: 'Neon', bgTop: '#06050B', bgBottom: '#140820', keyTop: '#211433', keyBottom: '#150D23', keyText: '#FFF0FF', keyMuted: '#B79BCB', accent: '#FF4FD8', accent2: '#7CFFCB', panel: '#130B1F', isLight: false },
+    { id: 'paper', name: 'Paper', bgTop: '#F4F1FF', bgBottom: '#E6F6FF', keyTop: '#FFFFFF', keyBottom: '#EEF0FF', keyText: '#181B2F', keyMuted: '#6F7694', accent: '#5B4BFF', accent2: '#00B8D9', panel: '#FFFFFF', isLight: true }
+  ];
+
+  const ACCENTS = [null, '#7C5CFF', '#2EE6FF', '#FF5CA8', '#FF7A59', '#FFC857', '#4ADE80', '#38BDF8'];
+
+  const EMOJIS = [
+    '😀', '😄', '😂', '🥹', '😊', '😍', '😘', '😎',
+    '🤩', '🥳', '😇', '🙃', '😉', '😌', '😴', '🤔',
+    '🙌', '👏', '🙏', '💪', '👍', '👎', '👌', '✌️',
+    '🤝', '💜', '💙', '💚', '💛', '❤️', '🔥', '✨',
+    '🎉', '💯', '✅', '🌈', '☀️', '🌙', '☕', '🚀'
+  ];
+
+  const DEFAULT_PHRASES = ['On my way! 🚗', 'Sounds good 👍', 'Running 5 minutes late', 'Thank you so much!', 'Can we reschedule?', 'Love it ✨'];
+  const AUTO_REPLIES = ['Haha, I need this on my phone 🔥', "Okay that's actually so smooth.", 'Send me the APK! 😂', 'The glow trail is unreal ✨'];
+
+  const DEFAULT_STATE = {
+    themeId: 'ios_light',
+    accentOverride: null,
+    radius: 9,
+    keyHeight: 48,
+    animation: 2,
+    oneHand: 0,
+    haptics: true,
+    sound: false,
+    popups: true,
+    numberRow: false,
+    suggestions: true,
+    doubleSpacePeriod: true,
+    autoCaps: true,
+    incognito: false
+  };
+
+  const state = {
+    ...DEFAULT_STATE,
+    phrases: [...DEFAULT_PHRASES],
+    clips: [
+      { text: 'https://lumen.dev/preview', pinned: true, time: 4 },
+      { text: 'Meet me at 7 — rooftop bar on 5th', pinned: false, time: 3 },
+      { text: 'Order #4821 is ready for pickup', pinned: false, time: 2 },
+      { text: 'maya@lumen.app', pinned: false, time: 1 }
+    ],
+    text: '',
+    cursor: 0,
+    shift: 'AUTO',
+    symbols: false,
+    panel: null,
+    enterLabel: 'SEND',
+    lastKeyWasSpace: false,
+    lastSpaceTime: 0,
+    lastShiftTap: 0,
+    keyTimes: [],
+    suggestionsList: [],
+    flow: 0,
+    userWords: [],
+    chat: [
+      { from: 'them', text: 'Okay, the new keyboard looks unreal 😍' },
+      { from: 'me', text: "Right? It's called Lumen." },
+      { from: 'them', text: 'Send me a demo when you can!' }
+    ],
+    typing: false,
+    replyTimer: null,
+    replyIdx: 0
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // Suggestion engine (same algorithm as the Kotlin app)
+  // ---------------------------------------------------------------------------------------------
+
+  const WORDS = `
+    the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were been has had did does said made going got great thanks thank please hello hi hey love nice cool awesome perfect sounds sure okay ok yes yeah right today tomorrow tonight morning night week weekend meeting call text message email team project update quick question ready busy free let talk chat later soon sorry happy birthday congratulations welcome hope wish feel better luck safe trip home friend family mom dad guys everyone done already still maybe probably actually really very much many little big small long short high low old young early late easy hard best better worse bad amazing beautiful fun funny glad excited looking forward send check checked confirm confirmed available works working schedule reschedule attached file files notes note address number phone email text message reply respond hear see meet join joined leave leaving start starting finish finished complete completed review reviewed approve approved change changes plan plans idea ideas help support thanks again welcome back here there where when why who whose which while after before during between under over again once always never sometimes often usually together alone around inside outside next last first second third monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december one two three four five six seven eight nine ten hundred thousand million minute minutes hour hours today tomorrow yesterday week month year morning afternoon evening night dinner lunch breakfast coffee tea water food home office school store market phone computer laptop internet wifi password account order delivery package flight hotel meeting deadline reminder calendar photo picture video music movie book story news update report draft final version copy link website app project task list team manager client customer friend family brother sister mother father son daughter baby dog cat car bus train walk drive run cook clean buy sell pay cost price money bank card cash receipt invoice document contract signature meeting room desk chair door window light color sound voice note memo message inbox mail letter question answer problem solution reason result example point line word name date time place thing person people world country city town street road building floor room house apartment kitchen garden park beach mountain river lake sky sun moon star rain snow wind fire earth tree flower grass animal bird fish human child children woman man women men friend friends colleague boss partner guest visitor customer user member group chat call video conference interview present presentation slide deck budget schedule timeline progress status update feedback comment review request ticket issue bug fix release launch test demo trial sample draft template guide steps instructions details information news blog post story photo album playlist favorite saved archive trash spam folder label tag search find open close save share download upload install update delete edit add remove move copy paste cut undo redo select all none more less most least enough full empty open closed start stop pause play resume continue cancel accept decline agree disagree understand understood remember forget learn teach explain describe imagine believe feel seem become begin keep hold bring happen write read speak listen watch hear sit stand wait live die send receive pay spend grow open walk win lose run move stop turn help start show try ask need feel become leave put mean let begin seem talk tell give find use make go know take see come think look want use good new first last long great little own other old right big high different small large next early young important few public bad same able
+  `.trim().split(/\s+/).filter(Boolean);
+
+  const OPENERS = ['I', 'The', "Let's"];
+  const FALLBACK_NEXT = ['and', 'to', 'the'];
+  const BIGRAMS = {
+    i: ['am', 'think', 'will', 'can', 'have', 'just', 'love', 'need', 'want', 'know'],
+    how: ['are', 'is', 'do', 'much', 'was', 'have'],
+    thank: ['you'],
+    thanks: ['for', 'so', 'again'],
+    see: ['you', 'it'],
+    let: ['me', 'us', 'you'],
+    on: ['my', 'the', 'a', 'it'],
+    at: ['the', 'least', 'all'],
+    for: ['the', 'you', 'me', 'a'],
+    can: ['you', 'we', 'i'],
+    do: ['you', 'not', 'it'],
+    are: ['you', 'we', 'they'],
+    you: ['are', 'can', 'have', 'want', 'know'],
+    good: ['morning', 'night', 'luck', 'idea', 'job'],
+    happy: ['birthday', 'to'],
+    talk: ['to', 'soon', 'later'],
+    running: ['late'],
+    sounds: ['good', 'great', 'like'],
+    that: ['sounds', 'is', 'was', 'would'],
+    this: ['is', 'weekend', 'morning', 'afternoon'],
+    have: ['a', 'to', 'you'],
+    will: ['be', 'do', 'you'],
+    be: ['there', 'right', 'back'],
+    right: ['now', 'away', 'there'],
+    no: ['problem', 'worries', 'thanks'],
+    me: ['know', 'too', 'up'],
+    what: ['time', 'about', 'do'],
+    where: ['are', 'is'],
+    when: ['are', 'do', 'is'],
+    who: ['is', 'are'],
+    it: ['is', 'was', 'will'],
+    is: ['it', 'that', 'this'],
+    we: ['are', 'can', 'should', 'will'],
+    they: ['are', 'will', 'were'],
+    he: ['is', 'was', 'will'],
+    she: ['is', 'was', 'will'],
+    my: ['friend', 'phone', 'email', 'team'],
+    your: ['email', 'phone', 'help', 'message'],
+    love: ['it', 'you', 'that'],
+    looking: ['forward'],
+    forward: ['to'],
+    call: ['me', 'you', 'later'],
+    send: ['me', 'it', 'the'],
+    text: ['me', 'you'],
+    meeting: ['today', 'tomorrow', 'at'],
+    quick: ['question', 'call', 'update'],
+    great: ['job', 'work', 'idea', 'to'],
+    all: ['good', 'the', 'set'],
+    just: ['wanted', 'checking', 'let'],
+    one: ['more', 'of', 'thing'],
+    up: ['to', 'for'],
+    out: ['of', 'for'],
+    go: ['to', 'ahead', 'for'],
+    get: ['back', 'it', 'together'],
+    make: ['sure', 'it', 'a'],
+    sure: ['thing', 'you'],
+    okay: ['sounds', 'great', 'let'],
+    ok: ['sounds', 'great', 'thanks']
+  };
+
+  function contextBefore(before) {
+    const prefixMatch = before.match(/[A-Za-z']+$/);
+    const prefix = prefixMatch ? prefixMatch[0] : '';
+    const beforePrefix = before.slice(0, before.length - prefix.length);
+    const prevMatch = beforePrefix.match(/([A-Za-z']+)[^A-Za-z']*$/);
+    const previous = prevMatch ? prevMatch[1] : '';
+    return { prefix, previous };
+  }
+
+  function formatWord(word, typedPrefix, capitalize) {
+    if (!word) return word;
+    if (typedPrefix.length >= 2 && typedPrefix === typedPrefix.toUpperCase()) return word.toUpperCase();
+    const shouldCapitalize = capitalize || (typedPrefix.length > 0 && /[A-Z]/.test(typedPrefix[0]));
+    return shouldCapitalize ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  }
+
+  function suggestWords(prefixRaw, previousRaw, userWords, capitalize, limit = 3) {
+    const prefix = prefixRaw.toLowerCase();
+    const previous = previousRaw.toLowerCase();
+    const out = [];
+    const add = (value) => { if (value && !out.includes(value) && out.length < limit) out.push(value); };
+    if (prefix) {
+      for (const word of userWords) {
+        const clean = word.toLowerCase();
+        if (clean.startsWith(prefix)) add(formatWord(clean, prefixRaw, capitalize));
+        if (out.length >= limit) break;
+      }
+      if (out.length < limit) {
+        for (const word of WORDS) {
+          if (word.startsWith(prefix)) add(formatWord(word, prefixRaw, capitalize));
+          if (out.length >= limit) break;
+        }
+      }
+    } else {
+      const predictions = previous === '' ? OPENERS : (BIGRAMS[previous] || FALLBACK_NEXT);
+      for (const word of predictions) {
+        add(formatWord(word, '', capitalize || previous === ''));
+        if (out.length >= limit) break;
+      }
+      if (out.length < limit) {
+        for (const word of FALLBACK_NEXT) {
+          add(formatWord(word, '', capitalize));
+          if (out.length >= limit) break;
+        }
+      }
+    }
+    return out;
+  }
+
+  function addUserWord(word) {
+    const clean = String(word).toLowerCase().replace(/[^a-z']/g, '');
+    if (clean.length < 3) return;
+    state.userWords = state.userWords.filter((w) => w !== clean);
+    state.userWords.push(clean);
+    while (state.userWords.length > 80) state.userWords.shift();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Key layouts (mirrors Layouts.kt)
+  // ---------------------------------------------------------------------------------------------
+
+  const charKey = (id, label, output = label, weight = 1) => ({ id, label, type: 'char', output, weight });
+  const spacer = (id, weight = 0.5) => ({ id, label: '', type: 'spacer', weight });
+
+  const NUMBER_ROW = '1234567890'.split('').map((d) => charKey('num_' + d, d, d));
+
+  const LETTER_ROWS = [
+    'QWERTYUIOP'.split('').map((c) => charKey('q_' + c.toLowerCase(), c, c.toLowerCase())),
+    [spacer('sp_a'), ...'ASDFGHJKL'.split('').map((c) => charKey('q_' + c.toLowerCase(), c, c.toLowerCase())), spacer('sp_b')],
+    [{ id: 'shift', label: 'shift', type: 'shift', weight: 1.5 }, ...'ZXCVBNM'.split('').map((c) => charKey('q_' + c.toLowerCase(), c, c.toLowerCase())), { id: 'backspace', label: 'backspace', type: 'backspace', weight: 1.5 }],
+    [
+      { id: 'mode_num', label: '?123', type: 'mode_num', weight: 1.45 },
+      charKey('comma', ',', ',', 0.95),
+      { id: 'space', label: 'space', type: 'space', weight: 5.1 },
+      charKey('period', '.', '.', 0.95),
+      { id: 'enter', label: 'SEND', type: 'enter', weight: 1.55 }
+    ]
+  ];
+
+  const SYMBOL_ROWS = [
+    '1234567890'.split('').map((d) => charKey('sym_' + d, d, d)),
+    '@#$%&-+()/'.split('').map((s, i) => charKey('sym2_' + i, s, s)),
+    ['[', ']', '{', '}', '=', '*', '"', "'", ':', ';'].map((s, i) => charKey('sym3_' + i, s, s))
+  ];
+  const SYMBOL_EXTRA_ROW = ['_', '<', '>', '~', '\\', '|', '^', '`', '€', '£'].map((s, i) => charKey('sym4_' + i, s, s));
+  const SYMBOL_BOTTOM_ROW = [
+    { id: 'mode_abc', label: 'ABC', type: 'mode_abc', weight: 1.5 },
+    charKey('comma', ',', ',', 0.9),
+    charKey('question', '?', '?', 0.9),
+    { id: 'space', label: 'space', type: 'space', weight: 2.7 },
+    charKey('exclaim', '!', '!', 0.9),
+    charKey('period', '.', '.', 0.9),
+    { id: 'backspace', label: 'backspace', type: 'backspace', weight: 1.6 }
+  ];
+  const BAR_KEYS = [
+    { id: 'bar_abc', label: 'ABC', type: 'mode_abc', weight: 1.5 },
+    { id: 'bar_space', label: 'space', type: 'space', weight: 3 },
+    { id: 'bar_backspace', label: 'backspace', type: 'backspace', weight: 1.5 }
+  ];
+
+  const KEY_MAP = new Map();
+  [NUMBER_ROW, ...LETTER_ROWS, ...SYMBOL_ROWS, SYMBOL_EXTRA_ROW, SYMBOL_BOTTOM_ROW, BAR_KEYS].flat().forEach((k) => KEY_MAP.set(k.id, k));
+
+  function getRows() {
+    if (state.symbols) {
+      const rows = [...SYMBOL_ROWS];
+      if (state.numberRow) rows.push(SYMBOL_EXTRA_ROW);
+      rows.push(SYMBOL_BOTTOM_ROW);
+      return rows;
+    }
+    const rows = [];
+    if (state.numberRow) rows.push(NUMBER_ROW);
+    rows.push(...LETTER_ROWS);
+    return rows;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // DOM references
+  // ---------------------------------------------------------------------------------------------
+
+  const kb = $('#keyboard');
+  const kbRows = $('#kbRows');
+  const kbStrip = $('#kbStrip');
+  const fxLayer = $('#kbFxLayer');
+  const fxCanvas = $('#fxCanvas');
+  const fxCtx = fxCanvas.getContext('2d');
+  const composerInput = $('#composerInput');
+  const sendBtn = $('#sendBtn');
+  const chatBody = $('#chatBody');
+  const flowChip = $('#flowChip');
+  const flowText = $('#flowText');
+  const controls = $('#controls');
+  const themeGrid = $('#themeGrid');
+  const accentRow = $('#accentRow');
+  const radiusRange = $('#radiusRange');
+  const heightRange = $('#heightRange');
+  const radiusVal = $('#radiusVal');
+  const heightVal = $('#heightVal');
+
+  let resolved = null;
+  let active = null;
+  let popupEl = null;
+
+  // ---------------------------------------------------------------------------------------------
+  // Theme & live controls
+  // ---------------------------------------------------------------------------------------------
+
+  function resolveTheme() {
+    const base = THEMES.find((t) => t.id === state.themeId) || THEMES[0];
+    let accent = base.accent;
+    let accent2 = base.accent2;
+    if (state.accentOverride) {
+      accent = state.accentOverride;
+      accent2 = mixHex(accent, base.isLight ? '#00A8C6' : '#FFFFFF', base.isLight ? 0.42 : 0.36);
+    }
+    const ios = Boolean(base.isIos);
+    return {
+      ...base,
+      accent,
+      accent2,
+      onAccent: onColor(accent),
+      isIos: ios,
+      specialTop: base.specialTop || base.keyTop,
+      specialBottom: base.specialBottom || base.keyBottom,
+      specialText: base.specialText || base.keyText,
+      pressed: ios ? (base.isLight ? '#D6D7DC' : '#7A7A80') : base.keyBottom,
+      keyShadow: ios ? (base.isLight ? 'rgba(0,0,0,.22)' : 'rgba(0,0,0,.4)') : (base.isLight ? 'rgba(27,31,75,.14)' : 'rgba(0,0,0,.38)'),
+      border: ios ? 'transparent' : (base.isLight ? 'rgba(11,16,32,.10)' : 'rgba(255,255,255,.09)'),
+      dot: base.isLight ? 'rgba(11,16,32,.09)' : 'rgba(255,255,255,.07)',
+      shadow: base.isLight ? 'rgba(27,31,75,.14)' : 'rgba(0,0,0,.38)',
+      home: base.isLight ? 'rgba(11,16,32,.35)' : 'rgba(255,255,255,.55)'
+    };
+  }
+
+  let lastThemeKey = null;
+
+  function applyTheme() {
+    resolved = resolveTheme();
+    const r = resolved;
+    kb.dataset.style = r.isIos ? 'ios' : 'lumen';
+    const kbVars = {
+      '--kb-bg-top': r.bgTop,
+      '--kb-bg-bottom': r.bgBottom,
+      '--kb-key-top': r.keyTop,
+      '--kb-key-bottom': r.keyBottom,
+      '--kb-key-text': r.keyText,
+      '--kb-key-muted': r.keyMuted,
+      '--kb-special-top': r.specialTop,
+      '--kb-special-bottom': r.specialBottom,
+      '--kb-special-text': r.specialText,
+      '--kb-key-pressed': r.pressed,
+      '--kb-key-shadow': r.keyShadow,
+      '--kb-accent': r.accent,
+      '--kb-accent2': r.accent2,
+      '--kb-panel': r.panel,
+      '--kb-on-accent': r.onAccent,
+      '--kb-border': r.border,
+      '--kb-dot': r.dot,
+      '--kb-shadow': r.shadow,
+      '--kb-home': r.home
+    };
+    for (const [key, value] of Object.entries(kbVars)) kb.style.setProperty(key, value);
+
+    const root = document.documentElement.style;
+    root.setProperty('--accent', r.accent);
+    root.setProperty('--accent2', r.accent2);
+    root.setProperty('--on-accent', r.onAccent);
+
+    const rgb = hexToRgb(r.accent);
+    $('#phone').style.setProperty('--phone-glow', `rgba(${rgb.r},${rgb.g},${rgb.b},.58)`);
+
+    renderThemeGrid();
+    renderAccentRow();
+    updateFlow(true);
+
+    // Theme wash: a soft radial bloom + tiny scale pulse whenever theme or accent changes.
+    const themeKey = `${state.themeId}|${r.accent}`;
+    const changed = lastThemeKey !== null && lastThemeKey !== themeKey;
+    lastThemeKey = themeKey;
+    if (changed && state.animation > 0) {
+      kb.classList.remove('theme-pop');
+      void kb.offsetWidth;
+      kb.classList.add('theme-pop');
+      const wash = $('#kbThemeWash');
+      if (wash) {
+        wash.classList.remove('wash');
+        void wash.offsetWidth;
+        wash.classList.add('wash');
+      }
+    }
+  }
+
+  function renderThemeGrid() {
+    themeGrid.innerHTML = THEMES.map((t) => {
+      const selected = t.id === state.themeId;
+      return `<button type="button" class="theme-card${selected ? ' selected' : ''}" data-theme="${t.id}" aria-label="${t.name} theme" aria-pressed="${selected}" style="--card-top:${t.bgTop};--card-bottom:${t.bgBottom};--card-text:${t.keyText};--card-key1:${t.keyTop};--card-key2:${t.keyBottom};--card-accent:${t.accent}">
+        <span class="tc-name">${t.name}</span>
+        <span class="tc-keys"><span class="mini-key k1"></span><span class="mini-key k2"></span><span class="mini-key k3"></span></span>
+        <span class="tc-check"><svg class="ico"><use href="#i-check"/></svg></span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderAccentRow() {
+    const base = THEMES.find((t) => t.id === state.themeId) || THEMES[0];
+    accentRow.innerHTML = ACCENTS.map((color, i) => {
+      const isAuto = color === null;
+      const selected = state.accentOverride === color;
+      const swatchColor = isAuto ? base.accent : color;
+      const style = isAuto
+        ? `background:linear-gradient(135deg, ${base.accent}, ${base.accent2});color:${onColor(base.accent)}`
+        : `background:${color};color:${onColor(color)}`;
+      return `<button type="button" class="accent-swatch${selected ? ' selected' : ''}" data-accent-index="${i}" aria-label="${isAuto ? 'Theme default accent' : color}" aria-pressed="${selected}" style="${style}">
+        <svg class="ico"><use href="#i-check"/></svg>
+      </button>`;
+    }).join('');
+  }
+
+  function setRangeFill(input) {
+    const min = Number(input.min);
+    const max = Number(input.max);
+    const value = Number(input.value);
+    input.style.setProperty('--fill', `${((value - min) / (max - min)) * 100}%`);
+  }
+
+  function syncSegmented(groupName, value) {
+    const group = document.querySelector(`.segmented[data-group="${groupName}"]`);
+    if (!group) return;
+    $$('.seg', group).forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.value) === value));
+  }
+
+  function syncControls() {
+    radiusRange.value = String(state.radius);
+    heightRange.value = String(state.keyHeight);
+    radiusVal.textContent = `${state.radius} dp`;
+    heightVal.textContent = `${state.keyHeight} dp`;
+    setRangeFill(radiusRange);
+    setRangeFill(heightRange);
+    syncSegmented('animation', state.animation);
+    syncSegmented('oneHand', state.oneHand);
+    $$('.toggle-row').forEach((row) => row.setAttribute('aria-checked', state[row.dataset.toggle] ? 'true' : 'false'));
+  }
+
+  function onToggleChanged(key) {
+    switch (key) {
+      case 'popups':
+        if (!state.popups) hidePopup();
+        break;
+      case 'numberRow':
+        renderMain();
+        refreshSuggestions();
+        break;
+      case 'suggestions':
+        updateKeyboardMetrics();
+        refreshSuggestions();
+        break;
+      case 'incognito':
+        state.keyTimes = [];
+        state.flow = 0;
+        updateFlow(true);
+        if (state.panel === 'clip') renderMain();
+        refreshSuggestions();
+        break;
+      case 'autoCaps':
+        if (!state.autoCaps) {
+          if (state.shift === 'AUTO') state.shift = 'OFF';
+        } else {
+          updateAutoCaps();
+        }
+        updateShiftVisual();
+        refreshSuggestions();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function resetCustomization() {
+    Object.assign(state, DEFAULT_STATE);
+    state.phrases = [...DEFAULT_PHRASES];
+    state.panel = null;
+    state.keyTimes = [];
+    state.flow = 0;
+    if (state.autoCaps) updateAutoCaps(); else state.shift = 'OFF';
+    hidePopup();
+    clearFx();
+    applyTheme();
+    syncControls();
+    updateKeyboardMetrics();
+    renderMain();
+    refreshSuggestions();
+    updateShiftVisual();
+    updateFlow(true);
+    controls.classList.remove('flash');
+    void controls.offsetWidth;
+    controls.classList.add('flash');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Keyboard rendering
+  // ---------------------------------------------------------------------------------------------
+
+  function updateKeyboardMetrics() {
+    const rowsCount = state.numberRow ? 5 : 4;
+    const rowsHeight = rowsCount * state.keyHeight + (rowsCount - 1) * 7;
+    const total = 5 + 40 + 4 + (state.suggestions ? 38 : 0) + rowsHeight + 8;
+    kb.style.setProperty('--kb-total-h', `${total}px`);
+    kb.style.setProperty('--kb-key-h', `${state.keyHeight}px`);
+    kb.style.setProperty('--kb-radius', `${state.radius}px`);
+    kb.dataset.anim = String(state.animation);
+    kb.dataset.onehand = String(state.oneHand);
+    kb.classList.toggle('onehand', state.oneHand !== 0);
+    kb.classList.toggle('panel-open', Boolean(state.panel));
+    kb.classList.toggle('no-sugg', !state.suggestions);
+    kbStrip.style.display = state.suggestions && !state.panel ? '' : 'none';
+  }
+
+  function isShiftActive() {
+    return state.shift !== 'OFF';
+  }
+
+  function keyLabelHtml(key) {
+    switch (key.type) {
+      case 'shift':
+        return '<svg class="ico"><use href="#i-shift"/></svg>';
+      case 'backspace':
+        return '<svg class="ico"><use href="#i-backspace"/></svg>';
+      case 'enter':
+        return state.enterLabel && state.enterLabel !== 'ENTER' ? escapeHtml(state.enterLabel) : '<svg class="ico"><use href="#i-return"/></svg>';
+      case 'space':
+        return '<span class="space-mark"></span><span class="space-word">LUMEN</span>';
+      case 'char': {
+        if (resolved && resolved.isIos && key.label.length === 1 && /[a-z]/i.test(key.label)) {
+          return escapeHtml(isShiftActive() ? key.label.toUpperCase() : key.label.toLowerCase());
+        }
+        return escapeHtml(key.label);
+      }
+      default:
+        return escapeHtml(key.label);
+    }
+  }
+
+  function keyHtml(key, rowIndex, colIndex) {
+    if (key.type === 'spacer') {
+      return `<span class="key-spacer" style="flex:${key.weight} 1 0%" aria-hidden="true"></span>`;
+    }
+    const ios = resolved && resolved.isIos;
+    const classes = ['key'];
+    if (key.type === 'mode_num' || key.type === 'mode_abc' || (key.type === 'char' && key.label.length > 1)) classes.push('small-label');
+    if (key.type === 'enter') classes.push('enter', 'accent-key');
+    if (key.type === 'space') classes.push('space');
+    if (key.type === 'shift' || key.type === 'backspace' || key.type === 'mode_num' || key.type === 'mode_abc') classes.push('fn');
+    if (key.type === 'shift') {
+      classes.push('shift');
+      if (isShiftActive()) classes.push(ios ? 'shift-active' : 'accent-key');
+      if (state.shift === 'LOCKED') classes.push('locked');
+    }
+    if (state.animation > 0) classes.push('enter-anim');
+    const delay = Math.min(420, rowIndex * 22 + (colIndex % 10) * 8);
+    let aria = key.label || key.type;
+    if (key.type === 'shift') aria = 'Shift';
+    if (key.type === 'backspace') aria = 'Backspace';
+    if (key.type === 'enter') aria = 'Send';
+    if (key.type === 'space') aria = 'Space';
+    return `<button type="button" class="${classes.join(' ')}" data-key="${key.id}" data-type="${key.type}" style="flex:${key.weight} 1 0%;--d:${delay}ms" aria-label="${escapeHtml(aria)}">${keyLabelHtml(key)}</button>`;
+  }
+
+  function sortedClips() {
+    return [...state.clips].sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.time - a.time));
+  }
+
+  function emptyStateHtml(icon, title, subtitle) {
+    return `<div class="empty-state">
+      <span class="empty-badge"><svg class="ico"><use href="#${icon}"/></svg></span>
+      <span class="empty-title">${escapeHtml(title)}</span>
+      <span class="empty-sub">${escapeHtml(subtitle)}</span>
+    </div>`;
+  }
+
+  function buildPanel() {
+    const wrap = document.createElement('div');
+    wrap.className = 'panel-view';
+    const body = document.createElement('div');
+    body.className = 'panel-body';
+
+    if (state.panel === 'emoji') {
+      const grid = document.createElement('div');
+      grid.className = 'emoji-grid';
+      grid.innerHTML = EMOJIS.map((emoji, i) => `<button type="button" class="emoji-key" data-emoji="${i}" style="--i:${i}" aria-label="Emoji ${emoji}">${emoji}</button>`).join('');
+      body.appendChild(grid);
+    } else if (state.panel === 'clip') {
+      const clips = sortedClips();
+      if (state.incognito) {
+        body.innerHTML = emptyStateHtml('i-vault', 'Vault paused in Incognito', 'Clipboard capture and history are hidden while private mode is on.');
+      } else if (clips.length === 0) {
+        body.innerHTML = emptyStateHtml('i-clip', 'Your Clip Vault is empty', 'Copy text in any app and it will land here, ready to paste.');
+      } else {
+        const list = document.createElement('div');
+        list.className = 'clip-list';
+        list.innerHTML = clips.slice(0, 4).map((clip, i) => `<div class="clip-item${clip.pinned ? ' pinned' : ''}" data-clip="${i}" style="--i:${i}" role="button" tabindex="0" aria-label="Paste clip">
+          <span class="clip-text">${escapeHtml(clip.text.replace(/\n/g, ' '))}</span>
+          <button type="button" class="clip-act pin${clip.pinned ? ' pinned' : ''}" data-clip-act="pin" data-index="${i}" aria-label="${clip.pinned ? 'Unpin' : 'Pin'} clip"><svg class="ico"><use href="#i-pin"/></svg></button>
+          <button type="button" class="clip-act" data-clip-act="delete" data-index="${i}" aria-label="Delete clip"><svg class="ico"><use href="#i-trash"/></svg></button>
+        </div>`).join('');
+        body.appendChild(list);
+      }
+    } else if (state.panel === 'phrase') {
+      if (state.phrases.length === 0) {
+        body.innerHTML = emptyStateHtml('i-bolt', 'Your Phrase Deck is empty', 'Add quick replies in Theme Studio and they will appear here.');
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'phrase-grid';
+        grid.innerHTML = state.phrases.slice(0, 8).map((phrase, i) => `<button type="button" class="phrase-key" data-phrase="${i}" style="--i:${i}">${escapeHtml(phrase)}</button>`).join('');
+        body.appendChild(grid);
+      }
+    }
+
+    wrap.appendChild(body);
+    const bar = document.createElement('div');
+    bar.className = 'panel-bar';
+    bar.innerHTML = BAR_KEYS.map((key, i) => keyHtml(key, 0, i)).join('');
+    wrap.appendChild(bar);
+    return wrap;
+  }
+
+  function updateToolbarState() {
+    $$('.tool-btn', kb).forEach((btn) => {
+      const tool = btn.dataset.tool;
+      let isActive = false;
+      if (tool === 'clip') isActive = state.panel === 'clip';
+      else if (tool === 'phrase') isActive = state.panel === 'phrase';
+      else if (tool === 'emoji') isActive = state.panel === 'emoji';
+      else if (tool === 'onehand') isActive = state.oneHand !== 0;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  function renderMain() {
+    kbRows.innerHTML = '';
+    if (state.panel) {
+      kbRows.className = 'kb-rows panel-mode';
+      kbRows.appendChild(buildPanel());
+    } else {
+      kbRows.className = 'kb-rows';
+      const rows = getRows();
+      kbRows.innerHTML = rows.map((row, r) => `<div class="kb-row">${row.map((key, c) => keyHtml(key, r, c)).join('')}</div>`).join('');
+    }
+    updateKeyboardMetrics();
+    updateToolbarState();
+    requestAnimationFrame(resizeFx);
+  }
+
+  function updateShiftVisual() {
+    const shiftKey = $('[data-key="shift"]', kbRows);
+    const ios = resolved && resolved.isIos;
+    if (shiftKey) {
+      shiftKey.classList.toggle('accent-key', isShiftActive() && !ios);
+      shiftKey.classList.toggle('shift-active', isShiftActive() && ios);
+      shiftKey.classList.toggle('locked', state.shift === 'LOCKED');
+    }
+    if (ios) {
+      $$('.key[data-type="char"]', kbRows).forEach((btn) => {
+        const key = KEY_MAP.get(btn.dataset.key);
+        if (key && key.label.length === 1 && /[a-z]/i.test(key.label)) {
+          btn.textContent = isShiftActive() ? key.label.toUpperCase() : key.label.toLowerCase();
+        }
+      });
+    }
+  }
+
+  function updateStripTexts() {
+    const buttons = $$('.sugg', kbStrip);
+    for (let i = 0; i < buttons.length; i++) {
+      const text = state.suggestionsList[i] || '';
+      const changed = buttons[i].textContent !== text;
+      buttons[i].textContent = text;
+      buttons[i].disabled = !text;
+      buttons[i].style.visibility = text ? 'visible' : 'hidden';
+      if (changed && text && state.animation > 0) {
+        buttons[i].classList.remove('sugg-in');
+        void buttons[i].offsetWidth;
+        buttons[i].classList.add('sugg-in');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Flow / WPM chip
+  // ---------------------------------------------------------------------------------------------
+
+  function updateFlow(immediate = false) {
+    const now = nowMs();
+    if (state.incognito) {
+      state.keyTimes = [];
+    } else {
+      state.keyTimes = state.keyTimes.filter((t) => now - t <= 8000);
+    }
+    const wpm = Math.round(state.keyTimes.length * 1.5);
+    const target = state.incognito ? 0.18 : clamp(wpm / 68, 0, 1);
+    state.flow += (target - state.flow) * (immediate ? 0.4 : 0.14);
+    kb.style.setProperty('--kb-flow', state.flow.toFixed(3));
+    flowText.textContent = state.incognito ? 'PRIVATE' : (wpm >= 6 ? `${wpm} WPM` : 'READY');
+    flowChip.classList.toggle('active', !state.incognito && wpm >= 6);
+    flowChip.classList.toggle('private', state.incognito);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Input logic (mirrors KeyboardService.kt)
+  // ---------------------------------------------------------------------------------------------
+
+  function shouldAutoCap(before) {
+    if (!before) return true;
+    if (before.endsWith('\n')) return true;
+    const trimmed = before.replace(/\s+$/, '');
+    if (!trimmed) return true;
+    const last = trimmed[trimmed.length - 1];
+    return last === '.' || last === '!' || last === '?';
+  }
+
+  function updateAutoCaps() {
+    if (!state.autoCaps) {
+      if (state.shift === 'AUTO') state.shift = 'OFF';
+      return;
+    }
+    if (state.shift === 'LOCKED' || state.shift === 'ONCE') return;
+    const before = state.text.slice(0, state.cursor);
+    state.shift = shouldAutoCap(before) ? 'AUTO' : 'OFF';
+  }
+
+  function refreshSuggestions() {
+    if (!state.suggestions) {
+      state.suggestionsList = [];
+      updateStripTexts();
+      return;
+    }
+    const before = state.text.slice(Math.max(0, state.cursor - 96), state.cursor);
+    const ctx = contextBefore(before);
+    const userWords = state.incognito ? [] : state.userWords;
+    state.suggestionsList = suggestWords(ctx.prefix, ctx.previous, userWords, isShiftActive());
+    updateStripTexts();
+  }
+
+  function renderComposer() {
+    composerInput.replaceChildren();
+    const before = state.text.slice(0, state.cursor);
+    const after = state.text.slice(state.cursor);
+    if (!state.text) {
+      const placeholder = document.createElement('span');
+      placeholder.className = 'composer-placeholder';
+      placeholder.textContent = 'Message Maya…';
+      const caret = document.createElement('span');
+      caret.className = 'caret';
+      composerInput.append(caret, placeholder);
+    } else {
+      if (before) composerInput.append(document.createTextNode(before));
+      const caret = document.createElement('span');
+      caret.className = 'caret';
+      composerInput.append(caret);
+      if (after) composerInput.append(document.createTextNode(after));
+    }
+    sendBtn.disabled = state.text.trim().length === 0;
+    composerInput.scrollTop = composerInput.scrollHeight;
+    chatBody.scrollTop = chatBody.scrollHeight;
+  }
+
+  function insertText(value) {
+    const before = state.text.slice(0, state.cursor);
+    const after = state.text.slice(state.cursor);
+    state.text = before + value + after;
+    state.cursor = before.length + value.length;
+    state.lastKeyWasSpace = false;
+    if (state.shift === 'ONCE') state.shift = 'OFF';
+    updateAutoCaps();
+    updateShiftVisual();
+    refreshSuggestions();
+    renderComposer();
+  }
+
+  function insertChar(output) {
+    const text = output.length === 1 && /[a-z]/i.test(output) && isShiftActive() ? output.toUpperCase() : output;
+    insertText(text);
+  }
+
+  function learnWordBeforeCursor() {
+    if (state.incognito) return;
+    const before = state.text.slice(Math.max(0, state.cursor - 64), state.cursor);
+    const match = before.match(/([A-Za-z']{3,})$/);
+    if (match) addUserWord(match[1]);
+  }
+
+  function doSpace() {
+    const now = nowMs();
+    if (state.doubleSpacePeriod && state.lastKeyWasSpace && now - state.lastSpaceTime < 470 && state.cursor > 0 && state.text[state.cursor - 1] === ' ') {
+      const before = state.text.slice(0, state.cursor - 1);
+      const after = state.text.slice(state.cursor);
+      state.text = before + '. ' + after;
+      state.cursor = before.length + 2;
+      state.lastKeyWasSpace = false;
+      state.lastSpaceTime = 0;
+      state.shift = 'OFF';
+      updateAutoCaps();
+      updateShiftVisual();
+      refreshSuggestions();
+      renderComposer();
+      return;
+    }
+    learnWordBeforeCursor();
+    insertText(' ');
+    state.lastKeyWasSpace = true;
+    state.lastSpaceTime = now;
+  }
+
+  function doBackspace() {
+    if (state.cursor <= 0) return;
+    const beforeChars = Array.from(state.text.slice(0, state.cursor));
+    beforeChars.pop();
+    const before = beforeChars.join('');
+    state.text = before + state.text.slice(state.cursor);
+    state.cursor = before.length;
+    state.lastKeyWasSpace = false;
+    if (state.shift === 'ONCE') state.shift = 'OFF';
+    updateAutoCaps();
+    updateShiftVisual();
+    refreshSuggestions();
+    renderComposer();
+  }
+
+  function toggleShift() {
+    const now = nowMs();
+    if (state.shift === 'OFF' || state.shift === 'AUTO') state.shift = 'ONCE';
+    else if (state.shift === 'ONCE') state.shift = (now - state.lastShiftTap < 380) ? 'LOCKED' : 'ONCE';
+    else state.shift = 'OFF';
+    state.lastShiftTap = now;
+    state.lastKeyWasSpace = false;
+    updateShiftVisual();
+    refreshSuggestions();
+  }
+
+  function applySuggestion(index) {
+    const word = state.suggestionsList[index];
+    if (!word) return;
+    const before = state.text.slice(0, state.cursor);
+    const after = state.text.slice(state.cursor);
+    const ctx = contextBefore(before);
+    const base = before.slice(0, before.length - ctx.prefix.length);
+    state.text = base + word + ' ' + after;
+    state.cursor = base.length + word.length + 1;
+    if (!state.incognito) addUserWord(word);
+    // The suggestion commits a trailing space, so the very next space tap can complete a double-space period.
+    state.lastKeyWasSpace = state.text[state.cursor - 1] === ' ';
+    state.lastSpaceTime = state.lastKeyWasSpace ? nowMs() : 0;
+    if (state.shift === 'ONCE') state.shift = 'OFF';
+    updateAutoCaps();
+    updateShiftVisual();
+    refreshSuggestions();
+    renderComposer();
+    const btn = $$('.sugg', kbStrip)[index];
+    if (btn) {
+      btn.classList.add('flash');
+      setTimeout(() => btn.classList.remove('flash'), 260);
+    }
+  }
+
+  function commitClip(index) {
+    const clip = sortedClips()[index];
+    if (!clip) return;
+    insertText(clip.text);
+    closePanel();
+  }
+
+  function commitPhrase(index) {
+    const phrase = state.phrases[index];
+    if (!phrase) return;
+    insertText(phrase.endsWith(' ') ? phrase : phrase + ' ');
+    closePanel();
+  }
+
+  function onClipAction(action, index) {
+    const clip = sortedClips()[index];
+    if (!clip) return;
+    if (action === 'pin') clip.pinned = !clip.pinned;
+    else if (action === 'delete') state.clips = state.clips.filter((c) => c !== clip);
+    renderMain();
+  }
+
+  function setPanel(panel) {
+    hidePopup();
+    state.panel = state.panel === panel ? null : panel;
+    renderMain();
+    refreshSuggestions();
+    updateFlow(true);
+  }
+
+  function closePanel() {
+    hidePopup();
+    state.panel = null;
+    renderMain();
+    refreshSuggestions();
+    updateFlow(true);
+  }
+
+  function sendMessage() {
+    const message = state.text.replace(/\s+$/, '');
+    if (!message.trim()) return;
+    sendBtn.classList.remove('pulse');
+    void sendBtn.offsetWidth;
+    sendBtn.classList.add('pulse');
+    state.chat.push({ from: 'me', text: message });
+    state.text = '';
+    state.cursor = 0;
+    state.lastKeyWasSpace = false;
+    state.shift = 'OFF';
+    updateAutoCaps();
+    updateShiftVisual();
+    refreshSuggestions();
+    renderComposer();
+    renderChat();
+    scheduleReply();
+  }
+
+  function scheduleReply() {
+    if (state.replyTimer) clearTimeout(state.replyTimer);
+    state.typing = true;
+    renderChat();
+    state.replyTimer = setTimeout(() => {
+      state.typing = false;
+      state.chat.push({ from: 'them', text: AUTO_REPLIES[state.replyIdx % AUTO_REPLIES.length] });
+      state.replyIdx += 1;
+      state.replyTimer = null;
+      renderChat();
+    }, 1300);
+  }
+
+  function renderChat() {
+    const frag = document.createDocumentFragment();
+    const chip = document.createElement('div');
+    chip.className = 'day-chip';
+    chip.textContent = 'Today · 9:41';
+    frag.appendChild(chip);
+    for (const msg of state.chat) {
+      const bubble = document.createElement('div');
+      bubble.className = `bubble ${msg.from}`;
+      bubble.textContent = msg.text;
+      frag.appendChild(bubble);
+    }
+    if (state.typing) {
+      const typing = document.createElement('div');
+      typing.className = 'bubble them typing';
+      typing.setAttribute('aria-label', 'Maya is typing');
+      typing.innerHTML = '<i></i><i></i><i></i>';
+      frag.appendChild(typing);
+    }
+    chatBody.replaceChildren(frag);
+    chatBody.scrollTop = chatBody.scrollHeight;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Toolbar actions
+  // ---------------------------------------------------------------------------------------------
+
+  function onTool(tool) {
+    if (tool === 'onehand') {
+      state.oneHand = (state.oneHand + 1) % 3;
+      syncSegmented('oneHand', state.oneHand);
+      updateKeyboardMetrics();
+      updateToolbarState();
+      requestAnimationFrame(resizeFx);
+      return;
+    }
+    if (tool === 'settings') {
+      const block = window.innerWidth <= 1120 ? 'start' : 'nearest';
+      controls.scrollIntoView({ behavior: 'smooth', block });
+      controls.classList.remove('flash');
+      void controls.offsetWidth;
+      controls.classList.add('flash');
+      return;
+    }
+    if (tool === 'clip' || tool === 'phrase' || tool === 'emoji') setPanel(tool);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // FX: canvas trail + particles, DOM popups, ripples, scrub pill
+  // ---------------------------------------------------------------------------------------------
+
+  const fx = { trail: [], particles: [], shocks: [], raf: 0, w: 0, h: 0, dpr: 1 };
+
+  function kbCoords(clientX, clientY) {
+    const rect = kb.getBoundingClientRect();
+    const sx = kb.clientWidth / rect.width;
+    const sy = kb.clientHeight / rect.height;
+    return { x: (clientX - rect.left) * sx, y: (clientY - rect.top) * sy, sx, sy };
+  }
+
+  function resizeFx() {
+    if (!fxCtx) return;
+    const w = kb.clientWidth;
+    const h = kb.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    fx.w = w;
+    fx.h = h;
+    fx.dpr = dpr;
+    fxCanvas.width = Math.round(w * dpr);
+    fxCanvas.height = Math.round(h * dpr);
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function clearFx() {
+    fx.trail = [];
+    fx.particles = [];
+    fx.shocks = [];
+    if (fx.raf) cancelAnimationFrame(fx.raf);
+    fx.raf = 0;
+    if (fxCtx) fxCtx.clearRect(0, 0, fx.w, fx.h);
+    $$('.ripple', fxLayer).forEach((el) => el.remove());
+  }
+
+  function addTrail(clientX, clientY) {
+    if (state.animation === 0) return;
+    const p = kbCoords(clientX, clientY);
+    const t = nowMs();
+    fx.trail.push({ x: p.x, y: p.y, t });
+    while (fx.trail.length > 28) fx.trail.shift();
+    if (state.animation >= 2 && Math.random() < 0.3) {
+      fx.particles.push({
+        x: p.x + (Math.random() - 0.5) * 10,
+        y: p.y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 34,
+        vy: -14 - Math.random() * 26,
+        g: 42,
+        born: t,
+        life: 260 + Math.random() * 220,
+        size: 0.9 + Math.random() * 1.4,
+        color: Math.random() < 0.5 ? resolved.accent2 : '#FFFFFF'
+      });
+    }
+    ensureFxLoop();
+  }
+
+  function spawnParticles(clientX, clientY) {
+    const level = state.animation;
+    if (level === 0) return;
+    const p = kbCoords(clientX, clientY);
+    const count = level === 1 ? 3 : (level === 2 ? 6 : 11);
+    const colors = [resolved.accent, resolved.accent2, '#FFFFFF', mixHex(resolved.accent, '#FFFFFF', 0.45)];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 28 + Math.random() * 78;
+      fx.particles.push({
+        x: p.x + (Math.random() - 0.5) * 22,
+        y: p.y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(angle) * speed,
+        vy: -Math.abs(Math.sin(angle)) * speed - 18,
+        g: 78,
+        born: nowMs(),
+        life: 330 + Math.random() * 300,
+        size: 1.6 + Math.random() * 2.2,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+    while (fx.particles.length > 140) fx.particles.shift();
+    ensureFxLoop();
+  }
+
+  function spawnShock(clientX, clientY, color) {
+    if (state.animation === 0) return;
+    const p = kbCoords(clientX, clientY);
+    fx.shocks.push({ x: p.x, y: p.y, born: nowMs(), maxR: 48, color: color || resolved.accent });
+    while (fx.shocks.length > 12) fx.shocks.shift();
+    ensureFxLoop();
+  }
+
+  function spawnReleaseBurst(clientX, clientY) {
+    const level = state.animation;
+    if (level < 2) return;
+    const p = kbCoords(clientX, clientY);
+    const count = level === 2 ? 4 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.1;
+      const speed = 40 + Math.random() * 84;
+      fx.particles.push({
+        x: p.x + (Math.random() - 0.5) * 24,
+        y: p.y + (Math.random() - 0.5) * 8,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        g: 70,
+        born: nowMs(),
+        life: 260 + Math.random() * 240,
+        size: 1.4 + Math.random() * 2,
+        color: Math.random() < 0.34 ? resolved.accent : (Math.random() < 0.5 ? resolved.accent2 : '#FFFFFF')
+      });
+    }
+    while (fx.particles.length > 160) fx.particles.shift();
+    ensureFxLoop();
+  }
+
+  function ensureFxLoop() {
+    if (!fx.raf) fx.raf = requestAnimationFrame(fxLoop);
+  }
+
+  function fxLoop() {
+    fx.raf = 0;
+    if (!fxCtx) return;
+    const now = nowMs();
+    fxCtx.clearRect(0, 0, fx.w, fx.h);
+    let alive = false;
+    const level = state.animation;
+
+    if (level > 0) {
+      fx.trail = fx.trail.filter((p) => now - p.t <= 190);
+      if (fx.trail.length) {
+        alive = true;
+        if (level >= 2 && fx.trail.length > 1) {
+          fxCtx.lineCap = 'round';
+          for (let i = 1; i < fx.trail.length; i++) {
+            const p0 = fx.trail[i - 1];
+            const p1 = fx.trail[i];
+            const f = 1 - (now - p1.t) / 190;
+            if (f <= 0) continue;
+            fxCtx.strokeStyle = rgba(resolved.accent2, 0.15 * f);
+            fxCtx.lineWidth = 10 * f;
+            fxCtx.beginPath(); fxCtx.moveTo(p0.x, p0.y); fxCtx.lineTo(p1.x, p1.y); fxCtx.stroke();
+            fxCtx.strokeStyle = rgba('#FFFFFF', 0.52 * f);
+            fxCtx.lineWidth = 3.2 * f;
+            fxCtx.beginPath(); fxCtx.moveTo(p0.x, p0.y); fxCtx.lineTo(p1.x, p1.y); fxCtx.stroke();
+          }
+        }
+        for (const p of fx.trail) {
+          const f = 1 - (now - p.t) / 190;
+          if (f <= 0) continue;
+          if (level >= 2) {
+            fxCtx.fillStyle = rgba(resolved.accent, 0.10 * f);
+            fxCtx.beginPath();
+            fxCtx.arc(p.x, p.y, 22 * f, 0, Math.PI * 2);
+            fxCtx.fill();
+          }
+          fxCtx.fillStyle = rgba(resolved.accent2, (level === 1 ? 0.16 : 0.24) * f);
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, 9 * f, 0, Math.PI * 2);
+          fxCtx.fill();
+          fxCtx.fillStyle = rgba('#FFFFFF', (level === 1 ? 0.5 : 0.78) * f);
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, 3 * f, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+      }
+
+      fx.particles = fx.particles.filter((p) => now - p.born < p.life);
+      if (fx.particles.length) {
+        alive = true;
+        for (const p of fx.particles) {
+          const age = now - p.born;
+          const t = age / p.life;
+          const sec = age / 1000;
+          const x = p.x + p.vx * sec;
+          const y = p.y + p.vy * sec + 0.5 * p.g * sec * sec;
+          fxCtx.fillStyle = rgba(p.color, Math.pow(1 - t, 2));
+          fxCtx.beginPath();
+          fxCtx.arc(x, y, p.size * (1 - 0.45 * t), 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+      }
+
+      fx.shocks = fx.shocks.filter((s) => now - s.born < 380);
+      if (fx.shocks.length) {
+        alive = true;
+        for (const s of fx.shocks) {
+          const t = (now - s.born) / 380;
+          const eased = 1 - Math.pow(1 - t, 3);
+          const r = s.maxR * (0.35 + 0.65 * eased);
+          fxCtx.strokeStyle = rgba(s.color, Math.pow(1 - t, 2) * (resolved.isIos ? 0.26 : 0.55));
+          fxCtx.lineWidth = 2.4 * (1 - t);
+          fxCtx.beginPath();
+          fxCtx.arc(s.x, s.y, r, 0, Math.PI * 2);
+          fxCtx.stroke();
+        }
+      }
+    }
+
+    if (alive) fx.raf = requestAnimationFrame(fxLoop);
+  }
+
+  function addRipple(el, clientX, clientY) {
+    if (state.animation === 0) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const sx = el.offsetWidth / rect.width;
+    const sy = el.offsetHeight / rect.height;
+    const size = Math.max(el.offsetWidth, el.offsetHeight) * 1.2;
+    const ripple = document.createElement('span');
+    ripple.className = 'ripple';
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${(clientX - rect.left) * sx}px`;
+    ripple.style.top = `${(clientY - rect.top) * sy}px`;
+    el.appendChild(ripple);
+    const remove = () => ripple.remove();
+    ripple.addEventListener('animationend', remove, { once: true });
+    setTimeout(remove, 720);
+  }
+
+  function showPopup(keyEl, key) {
+    if (!state.popups || state.animation === 0 || key.type !== 'char') return;
+    if (key.label.length > 2) return;
+    hidePopup();
+    let label = key.label;
+    if (label.length === 1 && /[a-z]/i.test(label)) label = isShiftActive() ? label.toUpperCase() : label.toLowerCase();
+    const el = document.createElement('div');
+    el.className = 'key-popup';
+    el.textContent = label;
+    fxLayer.appendChild(el);
+    const keyRect = keyEl.getBoundingClientRect();
+    const kbRect = kb.getBoundingClientRect();
+    const sx = kb.clientWidth / kbRect.width;
+    const sy = kb.clientHeight / kbRect.height;
+    const left = (keyRect.left - kbRect.left) * sx;
+    const top = (keyRect.top - kbRect.top) * sy;
+    const width = keyRect.width * sx;
+    const pw = el.offsetWidth;
+    const ph = el.offsetHeight;
+    let px = clamp(left + width / 2 - pw / 2, 4, kb.clientWidth - pw - 4);
+    let py = top - ph - 8;
+    if (py < 2) py = 2;
+    el.style.left = `${px}px`;
+    el.style.top = `${py}px`;
+    popupEl = el;
+  }
+
+  function hidePopup() {
+    if (!popupEl) return;
+    const el = popupEl;
+    popupEl = null;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 130);
+  }
+
+  let scrubPillEl = null;
+
+  function showScrubPill() {
+    if (scrubPillEl) return;
+    scrubPillEl = document.createElement('div');
+    scrubPillEl.className = 'scrub-pill';
+    scrubPillEl.textContent = '↔  cursor';
+    fxLayer.appendChild(scrubPillEl);
+    positionScrubPill();
+  }
+
+  function positionScrubPill() {
+    if (!scrubPillEl) return;
+    const spaceKey = $('[data-key="space"]', kbRows) || $('[data-key="bar_space"]', kbRows);
+    if (!spaceKey) return;
+    const kr = spaceKey.getBoundingClientRect();
+    const kbr = kb.getBoundingClientRect();
+    const sx = kb.clientWidth / kbr.width;
+    const sy = kb.clientHeight / kbr.height;
+    const cx = (kr.left - kbr.left + kr.width / 2) * sx;
+    const top = (kr.top - kbr.top) * sy;
+    const pillH = scrubPillEl.offsetHeight || 34;
+    const pillW = scrubPillEl.offsetWidth || 96;
+    scrubPillEl.style.left = `${clamp(cx, pillW / 2 + 6, kb.clientWidth - pillW / 2 - 6)}px`;
+    scrubPillEl.style.top = `${Math.max(2, top - pillH - 10)}px`;
+  }
+
+  function updateScrubPill(delta) {
+    if (!scrubPillEl) return;
+    if (delta < 0) scrubPillEl.textContent = `←  ${-delta}`;
+    else if (delta > 0) scrubPillEl.textContent = `${delta}  →`;
+    else scrubPillEl.textContent = '↔  cursor';
+    positionScrubPill();
+  }
+
+  function hideScrubPill() {
+    if (!scrubPillEl) return;
+    scrubPillEl.remove();
+    scrubPillEl = null;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Audio & haptic feedback
+  // ---------------------------------------------------------------------------------------------
+
+  let audioCtx = null;
+
+  function playClick() {
+    if (!state.sound) return;
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      audioCtx = audioCtx || new Ctor();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(760 + Math.random() * 160, t);
+      osc.frequency.exponentialRampToValueAtTime(220, t + 0.035);
+      gain.gain.setValueAtTime(0.03, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    } catch (err) {
+      // Audio is a progressive enhancement; ignore blocked contexts.
+    }
+  }
+
+  function feedback(strong = true) {
+    if (state.haptics && strong && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(8); } catch (err) { /* ignore */ }
+    }
+    playClick();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Pointer interaction
+  // ---------------------------------------------------------------------------------------------
+
+  function stopRepeat(a) {
+    if (!a) return;
+    if (a.repeatDelay) clearTimeout(a.repeatDelay);
+    if (a.repeatInt) clearInterval(a.repeatInt);
+    a.repeatDelay = null;
+    a.repeatInt = null;
+  }
+
+  function onKeyDown(el, key, event) {
+    const now = nowMs();
+    if (key.type === 'char' || key.type === 'space') {
+      if (!state.incognito) {
+        state.keyTimes.push(now);
+        while (state.keyTimes.length > 80) state.keyTimes.shift();
+      }
+      updateFlow(false);
+    }
+    showPopup(el, key);
+    spawnParticles(event.clientX, event.clientY);
+    if (key.type === 'backspace') {
+      doBackspace();
+      active.repeatDelay = setTimeout(() => {
+        if (!active) return;
+        active.repeatInt = setInterval(() => {
+          doBackspace();
+        }, 62);
+      }, 420);
+    }
+  }
+
+  function onKeyUp(el, key, event) {
+    if (key.id === 'space') {
+      if (active.scrubbing) {
+        active.scrubbing = false;
+        hideScrubPill();
+        updateAutoCaps();
+        updateShiftVisual();
+        refreshSuggestions();
+        return;
+      }
+      if (!active.movedOut) doSpace();
+      return;
+    }
+    if (key.id === 'bar_space') {
+      if (!active.movedOut) doSpace();
+      return;
+    }
+    if (key.type === 'backspace') return;
+    if (active.movedOut) return;
+    switch (key.type) {
+      case 'char':
+        insertChar(key.output);
+        break;
+      case 'shift':
+        toggleShift();
+        break;
+      case 'enter':
+        sendMessage();
+        break;
+      case 'mode_num':
+        state.symbols = true;
+        state.panel = null;
+        renderMain();
+        refreshSuggestions();
+        break;
+      case 'mode_abc':
+        state.panel = null;
+        state.symbols = false;
+        renderMain();
+        refreshSuggestions();
+        break;
+      default:
+        break;
+    }
+  }
+
+  kb.addEventListener('pointerdown', (event) => {
+    if (active) return;
+    const hit = event.target.closest('[data-key], [data-tool], .sugg, .emoji-key, .clip-act, .clip-item, .phrase-key');
+    if (!hit || !kb.contains(hit)) return;
+    event.preventDefault();
+
+    const a = {
+      target: hit,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      movedOut: false,
+      scrubbing: false,
+      scrubStartCursor: state.cursor,
+      spaceX: 0,
+      kind: '',
+      key: null,
+      repeatDelay: null,
+      repeatInt: null
+    };
+
+    if (hit.dataset.tool) {
+      a.kind = 'tool';
+    } else if (hit.classList.contains('sugg')) {
+      a.kind = 'sugg';
+      a.index = Number(hit.dataset.index);
+    } else if (hit.classList.contains('emoji-key')) {
+      a.kind = 'emoji';
+      a.index = Number(hit.dataset.emoji);
+    } else if (hit.classList.contains('clip-act')) {
+      a.kind = 'clipAct';
+      a.action = hit.dataset.clipAct;
+      a.index = Number(hit.dataset.index);
+    } else if (hit.classList.contains('clip-item')) {
+      a.kind = 'clip';
+      a.index = Number(hit.dataset.clip);
+    } else if (hit.classList.contains('phrase-key')) {
+      a.kind = 'phrase';
+      a.index = Number(hit.dataset.phrase);
+    } else if (hit.dataset.key) {
+      a.kind = 'key';
+      a.key = KEY_MAP.get(hit.dataset.key);
+      if (!a.key) return;
+    } else {
+      return;
+    }
+
+    active = a;
+    try { kb.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+
+    hit.classList.add('is-down');
+    addRipple(hit, event.clientX, event.clientY);
+    addTrail(event.clientX, event.clientY);
+
+    if (a.kind === 'key') {
+      feedback(true);
+      if (a.key.id === 'space') {
+        const p = kbCoords(event.clientX, event.clientY);
+        a.spaceX = p.x;
+        a.scrubStartCursor = state.cursor;
+      }
+      onKeyDown(hit, a.key, event);
+    } else {
+      feedback(true);
+    }
+  });
+
+  kb.addEventListener('pointermove', (event) => {
+    if (!active || event.pointerId !== active.pointerId) return;
+    addTrail(event.clientX, event.clientY);
+
+    if (active.kind === 'key' && active.key.id === 'space') {
+      const p = kbCoords(event.clientX, event.clientY);
+      const dx = p.x - active.spaceX;
+      if (!active.scrubbing && Math.abs(dx) > 9) {
+        active.scrubbing = true;
+        active.scrubStartCursor = state.cursor;
+        showScrubPill();
+      }
+      if (active.scrubbing) {
+        const delta = Math.round(dx / 9);
+        const target = clamp(active.scrubStartCursor + delta, 0, state.text.length);
+        if (target !== state.cursor) {
+          state.cursor = target;
+          renderComposer();
+        }
+        updateScrubPill(state.cursor - active.scrubStartCursor);
+      }
+      return;
+    }
+    if (active.kind === 'key' && active.key.type === 'backspace') return;
+    if (active.movedOut) return;
+
+    const rect = active.target.getBoundingClientRect();
+    const padX = 4;
+    const padY = 6;
+    if (event.clientX < rect.left - padX || event.clientX > rect.right + padX || event.clientY < rect.top - padY || event.clientY > rect.bottom + padY) {
+      active.movedOut = true;
+      active.target.classList.remove('is-down');
+      stopRepeat(active);
+      hidePopup();
+    }
+  });
+
+  function finishPointer(event, cancelled) {
+    if (!active || event.pointerId !== active.pointerId) return;
+    const a = active;
+    try { kb.releasePointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    a.target.classList.remove('is-down');
+    stopRepeat(a);
+    hidePopup();
+
+    if (cancelled) {
+      active = null;
+      if (a.kind === 'key' && a.key.id === 'space' && a.scrubbing) hideScrubPill();
+      return;
+    }
+
+    if (a.kind === 'key') {
+      // onKeyUp inspects the active gesture (scrubbing / movedOut), so keep it live until it returns.
+      onKeyUp(a.target, a.key, event);
+      active = null;
+      if (!a.movedOut && !a.scrubbing && (a.key.type === 'char' || a.key.type === 'space' || a.key.type === 'enter')) {
+        const r = a.target.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        spawnShock(cx, cy, resolved.isIos ? resolved.keyText : resolved.accent);
+        spawnReleaseBurst(cx, cy);
+      }
+      return;
+    }
+    active = null;
+    if (a.movedOut) return;
+    if (a.kind === 'sugg' || a.kind === 'tool') {
+      const r = a.target.getBoundingClientRect();
+      spawnShock(r.left + r.width / 2, r.top + r.height / 2, resolved.isIos ? resolved.keyText : resolved.accent);
+    }
+
+    if (a.kind === 'tool') {
+      onTool(a.target.dataset.tool);
+    } else if (a.kind === 'sugg') {
+      applySuggestion(a.index);
+    } else if (a.kind === 'emoji') {
+      insertText(EMOJIS[a.index]);
+    } else if (a.kind === 'clipAct') {
+      onClipAction(a.action, a.index);
+    } else if (a.kind === 'clip') {
+      commitClip(a.index);
+    } else if (a.kind === 'phrase') {
+      commitPhrase(a.index);
+    }
+  }
+
+  kb.addEventListener('pointerup', (event) => finishPointer(event, false));
+  kb.addEventListener('pointercancel', (event) => finishPointer(event, true));
+
+  window.addEventListener('blur', () => {
+    if (!active) return;
+    const a = active;
+    active = null;
+    a.target.classList.remove('is-down');
+    stopRepeat(a);
+    hidePopup();
+    if (a.kind === 'key' && a.key.id === 'space' && a.scrubbing) hideScrubPill();
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Controls wiring
+  // ---------------------------------------------------------------------------------------------
+
+  themeGrid.addEventListener('click', (event) => {
+    const card = event.target.closest('.theme-card');
+    if (!card) return;
+    if (state.themeId === card.dataset.theme) return;
+    state.themeId = card.dataset.theme;
+    const nextTheme = THEMES.find((t) => t.id === state.themeId) || THEMES[0];
+    // iOS themes snap to the tighter iOS keycap radius; leaving iOS restores the Lumen default.
+    if (nextTheme.isIos) state.radius = 9;
+    else if (state.radius === 9) state.radius = 16;
+    hidePopup();
+    syncControls();
+    applyTheme();
+    updateKeyboardMetrics();
+  });
+
+  accentRow.addEventListener('click', (event) => {
+    const swatch = event.target.closest('.accent-swatch');
+    if (!swatch) return;
+    const color = ACCENTS[Number(swatch.dataset.accentIndex)];
+    if (state.accentOverride === color) return;
+    state.accentOverride = color;
+    hidePopup();
+    applyTheme();
+  });
+
+  radiusRange.addEventListener('input', () => {
+    state.radius = Number(radiusRange.value);
+    radiusVal.textContent = `${state.radius} dp`;
+    setRangeFill(radiusRange);
+    kb.style.setProperty('--kb-radius', `${state.radius}px`);
+  });
+
+  heightRange.addEventListener('input', () => {
+    state.keyHeight = Number(heightRange.value);
+    heightVal.textContent = `${state.keyHeight} dp`;
+    setRangeFill(heightRange);
+    updateKeyboardMetrics();
+    requestAnimationFrame(() => {
+      resizeFx();
+      chatBody.scrollTop = chatBody.scrollHeight;
+    });
+  });
+
+  $$('.segmented').forEach((group) => {
+    group.addEventListener('click', (event) => {
+      const btn = event.target.closest('.seg');
+      if (!btn) return;
+      const groupName = group.dataset.group;
+      const value = Number(btn.dataset.value);
+      if (state[groupName] === value) return;
+      state[groupName] = value;
+      syncSegmented(groupName, value);
+      if (groupName === 'animation') {
+        hidePopup();
+        if (value === 0) clearFx();
+        updateKeyboardMetrics();
+      } else if (groupName === 'oneHand') {
+        updateKeyboardMetrics();
+        updateToolbarState();
+        requestAnimationFrame(resizeFx);
+      }
+    });
+  });
+
+  $$('.toggle-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      const key = row.dataset.toggle;
+      state[key] = !state[key];
+      row.setAttribute('aria-checked', state[key] ? 'true' : 'false');
+      onToggleChanged(key);
+    });
+  });
+
+  function updateControlsFade() {
+    const more = controls.scrollHeight - controls.scrollTop - controls.clientHeight > 10;
+    controls.classList.toggle('has-more', more);
+  }
+  controls.addEventListener('scroll', updateControlsFade, { passive: true });
+  window.addEventListener('resize', updateControlsFade);
+
+  $('#resetBtn').addEventListener('click', resetCustomization);
+  sendBtn.addEventListener('click', sendMessage);
+
+  // ---------------------------------------------------------------------------------------------
+  // Boot
+  // ---------------------------------------------------------------------------------------------
+
+  // Fit the 412x866 phone into the viewport on desktop so the full keyboard stays above the fold.
+  function fitPhone() {
+    const stage = $('.phone-stage');
+    const phone = $('#phone');
+    if (!stage || !phone) return;
+    if (window.innerWidth <= 1120) {
+      phone.style.transform = '';
+      stage.style.height = '';
+      return;
+    }
+    const top = stage.getBoundingClientRect().top + window.scrollY;
+    const available = window.innerHeight - top - 24;
+    const scale = clamp(available / 866, 0.7, 1);
+    if (scale < 0.999) {
+      phone.style.transformOrigin = 'top center';
+      phone.style.transform = `scale(${scale.toFixed(4)})`;
+      stage.style.height = `${Math.round(866 * scale)}px`;
+    } else {
+      phone.style.transform = '';
+      stage.style.height = '';
+    }
+  }
+
+  function boot() {
+    const motes = $('#kbMotes');
+    if (motes) {
+      motes.innerHTML = Array.from({ length: 12 }, (_, i) => {
+        const x = 6 + ((i * 37) % 88);
+        const size = 2 + (i % 3);
+        const dur = 9 + (i % 5) * 1.8;
+        const delay = (i * 1.37) % 9;
+        return `<i style="--x:${x}%;--s:${size}px;--d:${dur}s;--dl:${delay}s"></i>`;
+      }).join('');
+    }
+    applyTheme();
+    syncControls();
+    updateKeyboardMetrics();
+    renderMain();
+    renderChat();
+    renderComposer();
+    refreshSuggestions();
+    updateShiftVisual();
+    updateFlow(true);
+
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => resizeFx()).observe(kb);
+    }
+    window.addEventListener('resize', () => {
+      fitPhone();
+      updateControlsFade();
+      resizeFx();
+      if (active && active.kind === 'key' && active.key.id === 'space' && active.scrubbing) positionScrubPill();
+    });
+    fitPhone();
+    resizeFx();
+    updateControlsFade();
+    requestAnimationFrame(updateControlsFade);
+    setInterval(() => updateFlow(false), 280);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft outer halo -->
+    <path
+        android:fillColor="#1A7C5CFF"
+        android:pathData="M54,18 L90,54 L54,90 L18,54 Z" />
+
+    <!-- Gradient gem -->
+    <path android:pathData="M54,24 L84,54 L54,84 L24,54 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84"
+                android:type="linear">
+                <item android:color="#FF7C5CFF" android:offset="0" />
+                <item android:color="#FF2EE6FF" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Stylised L -->
+    <path
+        android:pathData="M46,38 L46,67 L70,67"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1,0 +1,337 @@
+package com.lumen.keyboard
+
+import android.content.Context
+import android.content.SharedPreferences
+
+data class LumenTheme(
+    val id: String,
+    val name: String,
+    val bgTop: Int,
+    val bgBottom: Int,
+    val keyTop: Int,
+    val keyBottom: Int,
+    val keyText: Int,
+    val keyTextMuted: Int,
+    val accent: Int,
+    val accent2: Int,
+    val panel: Int,
+    val isLight: Boolean,
+    /** Secondary keys (shift, delete, ?123) — iOS uses a darker grey for these. */
+    val specialKeyTop: Int = keyTop,
+    val specialKeyBottom: Int = keyBottom,
+    val specialKeyText: Int = keyText,
+    /** True for the iOS Light / iOS Dark keycap styles. */
+    val isIos: Boolean = false
+) {
+    fun withAccent(override: Int): LumenTheme {
+        if (override == 0) return this
+        val second = when {
+            isIos && isLight -> override.mix(0xFF5AC8FA.toInt(), 0.5f)
+            isIos -> override.mix(0xFF64D2FF.toInt(), 0.5f)
+            isLight -> override.mix(0xFF00A8C6.toInt(), 0.42f)
+            else -> override.mix(0xFFFFFFFF.toInt(), 0.36f)
+        }
+        return copy(accent = override, accent2 = second)
+    }
+
+    val keyBorder: Int get() = if (isIos) 0x00000000 else if (isLight) 0x180B1020 else 0x1FFFFFFF
+    val keyHighlight: Int get() = if (isLight) 0x99FFFFFF.toInt() else 0x14FFFFFF
+    val shadow: Int get() = when {
+        isIos && isLight -> 0x33000000
+        isIos -> 0x66000000
+        isLight -> 0x1F1B1F4B
+        else -> 0x66000000
+    }
+}
+
+object ThemeCatalog {
+    val themes: List<LumenTheme> = listOf(
+        LumenTheme(
+            id = "ios_light",
+            name = "iOS Light",
+            bgTop = 0xFFD3D6DC.toInt(),
+            bgBottom = 0xFFC6CAD2.toInt(),
+            keyTop = 0xFFFFFFFF.toInt(),
+            keyBottom = 0xFFF7F7F9.toInt(),
+            keyText = 0xFF000000.toInt(),
+            keyTextMuted = 0xFF6E6E73.toInt(),
+            accent = 0xFF007AFF.toInt(),
+            accent2 = 0xFF5AC8FA.toInt(),
+            panel = 0xFFFFFFFF.toInt(),
+            isLight = true,
+            specialKeyTop = 0xFFB3B8C2.toInt(),
+            specialKeyBottom = 0xFFA6ABB6.toInt(),
+            specialKeyText = 0xFF000000.toInt(),
+            isIos = true
+        ),
+        LumenTheme(
+            id = "ios_dark",
+            name = "iOS Dark",
+            bgTop = 0xFF2C2C2E.toInt(),
+            bgBottom = 0xFF222224.toInt(),
+            keyTop = 0xFF6B6B70.toInt(),
+            keyBottom = 0xFF626267.toInt(),
+            keyText = 0xFFFFFFFF.toInt(),
+            keyTextMuted = 0xFFAEAEB2.toInt(),
+            accent = 0xFF0A84FF.toInt(),
+            accent2 = 0xFF64D2FF.toInt(),
+            panel = 0xFF3A3A3C.toInt(),
+            isLight = false,
+            specialKeyTop = 0xFF424245.toInt(),
+            specialKeyBottom = 0xFF353538.toInt(),
+            specialKeyText = 0xFFFFFFFF.toInt(),
+            isIos = true
+        ),
+        LumenTheme(
+            id = "aurora",
+            name = "Aurora",
+            bgTop = 0xFF070A18.toInt(),
+            bgBottom = 0xFF101330.toInt(),
+            keyTop = 0xFF1D2448.toInt(),
+            keyBottom = 0xFF141A34.toInt(),
+            keyText = 0xFFF4F6FF.toInt(),
+            keyTextMuted = 0xFF98A2C8.toInt(),
+            accent = 0xFF7C5CFF.toInt(),
+            accent2 = 0xFF2EE6FF.toInt(),
+            panel = 0xFF11162B.toInt(),
+            isLight = false
+        ),
+        LumenTheme(
+            id = "ember",
+            name = "Ember",
+            bgTop = 0xFF170A12.toInt(),
+            bgBottom = 0xFF2B0E1B.toInt(),
+            keyTop = 0xFF3B1D2E.toInt(),
+            keyBottom = 0xFF27121F.toInt(),
+            keyText = 0xFFFFF3EE.toInt(),
+            keyTextMuted = 0xFFD9A9B4.toInt(),
+            accent = 0xFFFF6B6B.toInt(),
+            accent2 = 0xFFFFB86B.toInt(),
+            panel = 0xFF22101B.toInt(),
+            isLight = false
+        ),
+        LumenTheme(
+            id = "ocean",
+            name = "Ocean",
+            bgTop = 0xFF04121F.toInt(),
+            bgBottom = 0xFF082A3A.toInt(),
+            keyTop = 0xFF103449.toInt(),
+            keyBottom = 0xFF0A2434.toInt(),
+            keyText = 0xFFEFFBFF.toInt(),
+            keyTextMuted = 0xFF86B4C6.toInt(),
+            accent = 0xFF38BDF8.toInt(),
+            accent2 = 0xFF818CF8.toInt(),
+            panel = 0xFF0A2231.toInt(),
+            isLight = false
+        ),
+        LumenTheme(
+            id = "matcha",
+            name = "Matcha",
+            bgTop = 0xFF07140F.toInt(),
+            bgBottom = 0xFF0D241B.toInt(),
+            keyTop = 0xFF17352A.toInt(),
+            keyBottom = 0xFF0F261E.toInt(),
+            keyText = 0xFFF1FFF8.toInt(),
+            keyTextMuted = 0xFF8FB9A5.toInt(),
+            accent = 0xFF4ADE80.toInt(),
+            accent2 = 0xFFD9F99D.toInt(),
+            panel = 0xFF0D2119.toInt(),
+            isLight = false
+        ),
+        LumenTheme(
+            id = "neon",
+            name = "Neon",
+            bgTop = 0xFF06050B.toInt(),
+            bgBottom = 0xFF140820.toInt(),
+            keyTop = 0xFF211433.toInt(),
+            keyBottom = 0xFF150D23.toInt(),
+            keyText = 0xFFFFF0FF.toInt(),
+            keyTextMuted = 0xFFB79BCB.toInt(),
+            accent = 0xFFFF4FD8.toInt(),
+            accent2 = 0xFF7CFFCB.toInt(),
+            panel = 0xFF130B1F.toInt(),
+            isLight = false
+        ),
+        LumenTheme(
+            id = "paper",
+            name = "Paper",
+            bgTop = 0xFFF4F1FF.toInt(),
+            bgBottom = 0xFFE6F6FF.toInt(),
+            keyTop = 0xFFFFFFFF.toInt(),
+            keyBottom = 0xFFEEF0FF.toInt(),
+            keyText = 0xFF181B2F.toInt(),
+            keyTextMuted = 0xFF6F7694.toInt(),
+            accent = 0xFF5B4BFF.toInt(),
+            accent2 = 0xFF00B8D9.toInt(),
+            panel = 0xFFFFFFFF.toInt(),
+            isLight = true
+        )
+    )
+
+    /** Accent overrides. Zero means "use the theme's own accent". */
+    val accentPresets: List<Int> = listOf(
+        0,
+        0xFF7C5CFF.toInt(),
+        0xFF2EE6FF.toInt(),
+        0xFFFF5CA8.toInt(),
+        0xFFFF7A59.toInt(),
+        0xFFFFC857.toInt(),
+        0xFF4ADE80.toInt(),
+        0xFF38BDF8.toInt()
+    )
+
+    fun byId(id: String): LumenTheme = themes.firstOrNull { it.id == id } ?: themes.first()
+}
+
+data class LumenConfig(
+    val theme: LumenTheme,
+    val keyRadiusDp: Int,
+    val keyHeightDp: Int,
+    val animation: Int,
+    val oneHand: Int,
+    val haptics: Boolean,
+    val sound: Boolean,
+    val popups: Boolean,
+    val numberRow: Boolean,
+    val suggestions: Boolean,
+    val doubleSpacePeriod: Boolean,
+    val autoCaps: Boolean,
+    val incognito: Boolean,
+    val phrases: List<String>
+)
+
+class Prefs(context: Context) {
+
+    private val sp: SharedPreferences =
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    var themeId: String
+        get() = sp.getString("theme_id", "ios_light") ?: "ios_light"
+        set(value) = sp.edit().putString("theme_id", value).apply()
+
+    /** 0 = theme default, otherwise an ARGB accent colour. */
+    var accentOverride: Int
+        get() = sp.getInt("accent_override", 0)
+        set(value) = sp.edit().putInt("accent_override", value).apply()
+
+    var keyRadiusDp: Int
+        get() = sp.getInt("key_radius", 9).coerceIn(MIN_RADIUS, MAX_RADIUS)
+        set(value) = sp.edit().putInt("key_radius", value.coerceIn(MIN_RADIUS, MAX_RADIUS)).apply()
+
+    var keyHeightDp: Int
+        get() = sp.getInt("key_height", 48).coerceIn(MIN_KEY_HEIGHT, MAX_KEY_HEIGHT)
+        set(value) = sp.edit().putInt("key_height", value.coerceIn(MIN_KEY_HEIGHT, MAX_KEY_HEIGHT)).apply()
+
+    /** 0 = off, 1 = subtle, 2 = fluid, 3 = wild. */
+    var animation: Int
+        get() = sp.getInt("animation", 2).coerceIn(0, 3)
+        set(value) = sp.edit().putInt("animation", value.coerceIn(0, 3)).apply()
+
+    /** 0 = center, 1 = left, 2 = right. */
+    var oneHand: Int
+        get() = sp.getInt("one_hand", 0).coerceIn(0, 2)
+        set(value) = sp.edit().putInt("one_hand", value.coerceIn(0, 2)).apply()
+
+    var haptics: Boolean
+        get() = sp.getBoolean("haptics", true)
+        set(value) = sp.edit().putBoolean("haptics", value).apply()
+
+    var sound: Boolean
+        get() = sp.getBoolean("sound", false)
+        set(value) = sp.edit().putBoolean("sound", value).apply()
+
+    var popups: Boolean
+        get() = sp.getBoolean("popups", true)
+        set(value) = sp.edit().putBoolean("popups", value).apply()
+
+    var numberRow: Boolean
+        get() = sp.getBoolean("number_row", false)
+        set(value) = sp.edit().putBoolean("number_row", value).apply()
+
+    var suggestions: Boolean
+        get() = sp.getBoolean("suggestions", true)
+        set(value) = sp.edit().putBoolean("suggestions", value).apply()
+
+    var doubleSpacePeriod: Boolean
+        get() = sp.getBoolean("double_space_period", true)
+        set(value) = sp.edit().putBoolean("double_space_period", value).apply()
+
+    var autoCaps: Boolean
+        get() = sp.getBoolean("auto_caps", true)
+        set(value) = sp.edit().putBoolean("auto_caps", value).apply()
+
+    var incognito: Boolean
+        get() = sp.getBoolean("incognito", false)
+        set(value) = sp.edit().putBoolean("incognito", value).apply()
+
+    var phrases: List<String>
+        get() = (sp.getString("phrases", null) ?: DEFAULT_PHRASES.joinToString("\n"))
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(MAX_PHRASES)
+        set(value) {
+            val clean = value.map { it.replace("\n", " ").trim() }.filter { it.isNotEmpty() }.take(MAX_PHRASES)
+            sp.edit().putString("phrases", clean.joinToString("\n")).apply()
+        }
+
+    fun userWords(): List<String> {
+        val raw = sp.getString("user_words", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n").filter { it.isNotBlank() }.reversed()
+    }
+
+    fun addUserWord(word: String) {
+        val clean = word.lowercase().filter { it.isLetter() || it == '\'' }
+        if (clean.length < 3) return
+        val words = (sp.getString("user_words", "") ?: "")
+            .split("\n")
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        words.remove(clean)
+        words.add(clean)
+        while (words.size > 80) words.removeAt(0)
+        sp.edit().putString("user_words", words.joinToString("\n")).apply()
+    }
+
+    fun config(): LumenConfig {
+        val base = ThemeCatalog.byId(themeId)
+        return LumenConfig(
+            theme = base.withAccent(accentOverride),
+            keyRadiusDp = keyRadiusDp,
+            keyHeightDp = keyHeightDp,
+            animation = animation,
+            oneHand = oneHand,
+            haptics = haptics,
+            sound = sound,
+            popups = popups,
+            numberRow = numberRow,
+            suggestions = suggestions,
+            doubleSpacePeriod = doubleSpacePeriod,
+            autoCaps = autoCaps,
+            incognito = incognito,
+            phrases = phrases
+        )
+    }
+
+    fun reset() {
+        sp.edit().clear().apply()
+    }
+
+    companion object {
+        const val FILE = "lumen_prefs"
+        const val MIN_RADIUS = 6
+        const val MAX_RADIUS = 26
+        const val MIN_KEY_HEIGHT = 44
+        const val MAX_KEY_HEIGHT = 56
+        const val MAX_PHRASES = 8
+        val DEFAULT_PHRASES = listOf(
+            "On my way! 🚗",
+            "Sounds good 👍",
+            "Running 5 minutes late",
+            "Thank you so much!",
+            "Can we reschedule?",
+            "Love it ✨"
+        )
+    }
+}
