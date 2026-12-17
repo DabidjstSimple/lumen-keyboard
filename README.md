@@ -143,7 +143,7 @@ The app includes shortcuts to the system input method settings and the keyboard 
 
 ## Interactive preview
 
-- Open `preview/index.html` (also live at https://dabidjstsimple.github.io/lumen-keyboard/preview/ once Pages is enabled).
+- Open `preview/index.html` (also live at **https://dabidjstsimple.github.io/lumen-keyboard/preview/**).
 - It is a **browser recreation** of the app for reviewing design and interactions before installing anything — it is not the APK running inside the browser.
 - The preview opens in the new **iOS Light** theme. Switch between iOS Light, iOS Dark and the six Lumen themes in the Theme panel; each theme swap plays a soft accent wash.
 - Type on the phone, hold keys for the keycap popup, drag across keys for the comet trail, drag the spacebar to scrub the cursor, open the Clip Vault / Phrase Deck / Emoji panels, send the mock chat message, and tune every control live.
