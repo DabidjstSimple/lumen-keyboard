@@ -174,6 +174,16 @@ class SettingsActivity : AppCompatActivity() {
             prefs.sideMarginDp = value
             applyConfigChange()
         })
+        feelCard.addView(divider(), matchLp(top = 6f, bottom = 6f))
+        feelCard.addView(sliderRow("Key text size", Prefs.MIN_TEXT_SIZE, Prefs.MAX_TEXT_SIZE, prefs.keyTextSize, suffix = "%") { value ->
+            prefs.keyTextSize = value
+            applyConfigChange()
+        })
+        feelCard.addView(divider(), matchLp(top = 6f, bottom = 6f))
+        feelCard.addView(sliderRow("Hitbox padding", Prefs.MIN_HITBOX, Prefs.MAX_HITBOX, prefs.keyHitboxDp) { value ->
+            prefs.keyHitboxDp = value
+            applyConfigChange()
+        })
         feelCard.addView(divider(), matchLp(top = 8f, bottom = 12f))
 
         feelCard.addView(textView("ANIMATION", 10.5f, muted, LumenType.bold, 0.12f), matchLp(bottom = 7f))
@@ -348,7 +358,7 @@ class SettingsActivity : AppCompatActivity() {
         // About
         content.addView(sectionLabel("ABOUT"), matchLp(top = 22f, bottom = 8f))
         val aboutCard = card()
-        aboutCard.addView(textView("Lumen Keyboard  ·  v1.1.0", 15f, Color.WHITE, LumenType.bold))
+        aboutCard.addView(textView("Lumen Keyboard  ·  v1.2.0", 15f, Color.WHITE, LumenType.bold))
         aboutCard.addView(
             textView("A local-first keyboard. No internet permission, no analytics, no account. Your typing, clips and phrases stay on this device.", 12f, muted, LumenType.regular).apply {
                 setLineSpacing(dp(2f), 1f)
@@ -535,7 +545,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun sliderRow(title: String, min: Int, max: Int, value: Int, onChange: (Int) -> Unit): LinearLayout {
+    private fun sliderRow(title: String, min: Int, max: Int, value: Int, suffix: String = "dp", onChange: (Int) -> Unit): LinearLayout {
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dpInt(2f), 0, dpInt(2f))
@@ -545,7 +555,7 @@ class SettingsActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(textView(title, 14f, Color.WHITE, LumenType.medium), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val valueLabel = textView("$value dp", 12.5f, config.theme.accent, LumenType.medium)
+        val valueLabel = textView("$value $suffix", 12.5f, config.theme.accent, LumenType.medium)
         accentTexts.add(valueLabel)
         head.addView(valueLabel)
         wrapper.addView(head)
@@ -560,7 +570,7 @@ class SettingsActivity : AppCompatActivity() {
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val current = min + progress
-                valueLabel.text = "$current dp"
+                valueLabel.text = "$current $suffix"
                 if (fromUser) onChange(current)
             }
 

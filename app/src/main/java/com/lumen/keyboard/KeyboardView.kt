@@ -109,6 +109,10 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private var pressedTool: String? = null
     private var pressedSuggestion: Int = -1
     private var pressedEmoji: Int = -1
+    private var emojiCategory: Int = 0
+    private val emojiTabRects = mutableListOf<RectF>()
+    private var pressedEmojiTab: Int = -1
+    private var emojiPageOffset: Int = 0
     private var pressedClip: ClipHit? = null
     private var pressedPhrase: Int = -1
     private var spaceDownX = 0f
@@ -151,7 +155,6 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private val emojiPaint = textPaint(Color.WHITE, 24f, Typeface.DEFAULT, Paint.Align.CENTER).apply {
         isFilterBitmap = true
     }
-    private val emojiBitmaps = arrayOfNulls<Bitmap>(Layouts.emojis.size)
     private val emojiDst = RectF()
     private val bgScalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val bgRect = RectF()
@@ -190,6 +193,27 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 postDelayed(this, 62L)
             }
         }
+    }
+
+    /** The effective touch target for a key, expanded by the user's hitbox setting. */
+    private fun hitRect(rect: RectF, out: RectF) {
+        val extra = dp(config.keyHitboxDp.toFloat())
+        out.set(rect.left - extra, rect.top - extra, rect.right + extra, rect.bottom + extra)
+    }
+
+    private fun hitRect(lk: LaidKey, out: RectF) = hitRect(lk.rect, out)
+
+    /** Multiplier applied to key label text size. */
+    private fun textScale(): Float = config.keyTextSize / 100f
+
+    /** Find a keyboard key whose expanded hitbox contains (x, y). */
+    private fun findKeyAt(x: Float, y: Float): LaidKey? {
+        val tmp = tmpRect
+        for (lk in laidKeys.reversed()) {
+            hitRect(lk, tmp)
+            if (tmp.contains(x, y)) return lk
+        }
+        return null
     }
 
     init {
@@ -354,7 +378,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val h = if (height > 0) height.toFloat() else measuredHeight.toFloat()
         if (h <= 0f) return
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val naturalDp = naturalHeightDp(config, panel != null)
+        val naturalDp = naturalHeightDp(config, panel != null, landscape)
         val limitDp = maxHeightDp(resources.configuration, w / resources.displayMetrics.density)
         compact = limitDp + 0.5f < naturalDp
         val capH = (
@@ -364,7 +388,9 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val padH = dp(config.sideMarginDp.toFloat())
         val fullW = w - padH * 2f
         contentWidth = when (config.oneHand) {
-            0 -> if (landscape) min(fullW, dp(720f)) else min(fullW, dp(560f))
+            // In landscape stretch the full width so the keyboard looks like the
+            // iPad-style image the user shared; in portrait keep a comfortable cap.
+            0 -> if (landscape) fullW else min(fullW, dp(560f))
             else -> fullW * 0.84f
         }
         contentLeft = when (config.oneHand) {
@@ -373,7 +399,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             else -> (w - contentWidth) / 2f
         }
 
-        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null))).coerceIn(0.45f, 1f) else 1f
+        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null, landscape))).coerceIn(0.45f, 1f) else 1f
         val top = dp(PAD_TOP) * scale.coerceAtLeast(0.5f)
         val showToolbar = config.toolbarVisible
         if (showToolbar) {
@@ -392,12 +418,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             stripRect.setEmpty()
             rowsTop = headerBottom + dp(6f) * if (compact) 0.7f else 1f
         }
-        val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout)
+        val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout, landscape)
         rowH = dp(config.keyHeightDp.toFloat()) * scale
         if (compact) {
             // If the screen is so short that even the scaled layout overflows, squeeze the
             // rows a little further so the floor never runs under the app.
-            val gapYdp = (if (config.iosLayout) 9f else 4f) * (if (compact) 0.75f else 1f)
             val reserved = rowsTop + rows.size * rowH + (rows.size - 1) * dp(config.rowGapDp.toFloat()) * 0.55f +
                 dp(PANEL_BAR_H) * 0.76f + dp(BAR_GAP) + dp(PAD_BOTTOM) * 0.5f
             val overflow = reserved - capH
@@ -472,7 +497,18 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             panelTop = headerBottom + dp(6f) * if (compact) 0.7f else 1f
         }
         panelRect.set(contentLeft, panelTop, contentLeft + contentWidth, barRect.top - dp(BAR_GAP))
-        emojiGridRect.set(panelRect)
+
+        // Emoji category tabs sit at the top of the emoji panel.
+        emojiTabRects.clear()
+        val emojiTabH = dp(32f) * if (compact) 0.76f else 1f
+        val tabPad = dp(4f)
+        val categories = EmojiData.categories.size
+        val tabW = if (categories > 0) (panelRect.width() - tabPad * (categories - 1)) / categories else 0f
+        for (i in 0 until categories) {
+            val left = panelRect.left + i * (tabW + tabPad)
+            emojiTabRects.add(RectF(left, panelRect.top, left + tabW, panelRect.top + emojiTabH))
+        }
+        emojiGridRect.set(panelRect.left, panelRect.top + emojiTabH + dp(4f), panelRect.right, panelRect.bottom)
 
         barKeys.clear()
         if (panel != null) {
@@ -1357,7 +1393,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                     canvas.drawPath(enterPath, keyIconPaint)
                     canvas.restore()
                 } else {
-                    var size = sp(if (ios) 13f else 12.5f)
+                    var size = sp((if (ios) 13f else 12.5f) * textScale())
                     keyTextPaint.textSize = size
                     keyTextPaint.typeface = if (ios) LumenType.medium else LumenType.bold
                     keyTextPaint.color = fg.withAlphaF(entryAlpha)
@@ -1389,7 +1425,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 }
             }
             KeyType.MODE_NUM, KeyType.MODE_ABC -> {
-                keyTextPaint.textSize = sp(if (ios) 15.5f else 12.5f)
+                keyTextPaint.textSize = sp((if (ios) 15.5f else 12.5f) * textScale())
                 keyTextPaint.typeface = if (ios) LumenType.regular else LumenType.bold
                 keyTextPaint.color = fg.withAlphaF(entryAlpha)
                 drawCenteredText(canvas, key.label, keyTextPaint, cx, cy, fit = false)
@@ -1410,10 +1446,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             KeyType.CHAR -> {
                 val single = key.label.length == 1
+                val sizeScale = textScale()
                 val size = when {
-                    ios && single -> sp(22.5f)
-                    single -> sp(20.5f)
-                    else -> sp(12.5f)
+                    ios && single -> sp(22.5f * sizeScale)
+                    single -> sp(20.5f * sizeScale)
+                    else -> sp(12.5f * sizeScale)
                 }
                 val shown = if (ios && single && key.label[0].isLetter()) {
                     if (shiftOn) lk.upper else lk.lower
@@ -1453,7 +1490,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             if (service.isShiftActive()) raw.uppercase() else raw.lowercase()
         } else raw
 
-        popupTextPaint.textSize = sp(if (ios) 27f else 24f)
+        popupTextPaint.textSize = sp((if (ios) 27f else 24f) * textScale())
         val bubbleW = max(
             lk.rect.width() + dp(if (ios) 8f else 16f),
             popupTextPaint.measureText(text) + dp(if (ios) 26f else 28f)
@@ -1537,18 +1574,55 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun drawEmojiPanel(canvas: Canvas, now: Long) {
+        // Category tabs
+        for ((i, rect) in emojiTabRects.withIndex()) {
+            val active = i == emojiCategory
+            val pressed = pressedEmojiTab == i
+            val r = rect.height() / 2f
+            if (active) {
+                keyPaint.shader = null
+                keyPaint.color = theme.accent.withAlphaF(if (theme.isIos) 0.18f else 0.28f)
+                canvas.drawRoundRect(rect, r, r, keyPaint)
+            } else if (pressed) {
+                keyPaint.shader = null
+                keyPaint.color = theme.keyText.withAlphaF(0.08f)
+                canvas.drawRoundRect(rect, r, r, keyPaint)
+            }
+            val icon = EmojiData.categories.getOrNull(i)?.id ?: "smileys"
+            val tint = if (active) theme.accent else theme.keyTextMuted
+            iconPaint.color = tint
+            iconPaint.strokeWidth = dp(1.6f)
+            iconPaint.strokeCap = Paint.Cap.ROUND
+            iconPaint.strokeJoin = Paint.Join.ROUND
+            drawEmojiCategoryIcon(canvas, icon, rect.centerX(), rect.centerY())
+        }
+
+        // Emoji grid for the active category
+        val category = EmojiData.categories.getOrNull(emojiCategory) ?: return
+        val emojis = category.emojis
+        if (emojis.isEmpty()) {
+            drawEmptyState(canvas, "emoji", "No recent emojis", "Tap an emoji from any category and it will appear here.")
+            return
+        }
+
         val cols = 8
         val rows = 5
-        val cellW = panelRect.width() / cols
-        val cellH = panelRect.height() / rows
-        val size = min(cellW, cellH) * 0.80f
-        for (i in Layouts.emojis.indices) {
-            val appear = if (config.animation == 0) 1f else clamp01((now - modeChangeTime - i * 11L) / 240f)
+        val cellW = emojiGridRect.width() / cols
+        val cellH = emojiGridRect.height() / rows
+        val size = min(cellW, cellH) * 0.72f
+        emojiPaint.textSize = size
+        emojiPaint.typeface = Typeface.DEFAULT
+        val pageSize = cols * rows
+        val pageStart = emojiPageOffset.coerceIn(0, (emojis.size - 1).coerceAtLeast(0))
+        val visible = emojis.drop(pageStart).take(pageSize)
+
+        for ((idx, emoji) in visible.withIndex()) {
+            val i = pageStart + idx
+            val appear = if (config.animation == 0) 1f else clamp01((now - modeChangeTime - idx * 8L) / 220f)
             if (appear <= 0f) continue
             val eased = easeOutBack(appear).coerceAtLeast(0f)
-            val cx = panelRect.left + (i % cols + 0.5f) * cellW
-            val cy = panelRect.top + (i / cols + 0.5f) * cellH
-            val bmp = emojiBitmap(i) ?: continue
+            val cx = emojiGridRect.left + (idx % cols + 0.5f) * cellW
+            val cy = emojiGridRect.top + (idx / cols + 0.5f) * cellH
             canvas.save()
             canvas.translate(cx, cy)
             val scale = 0.5f + 0.5f * eased
@@ -1561,25 +1635,82 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 miscStrokePaint.strokeWidth = dp(1.5f)
                 canvas.drawCircle(0f, 0f, r, miscStrokePaint)
             }
-            emojiDst.set(-size / 2f, -size / 2f, size / 2f, size / 2f)
             emojiPaint.alpha = (easeOutCubic(appear) * 255f).toInt().coerceIn(0, 255)
-            canvas.drawBitmap(bmp, null, emojiDst, emojiPaint)
+            emojiPaint.color = theme.keyText
+            drawCenteredText(canvas, emoji, emojiPaint, 0f, 0f, fit = false)
             canvas.restore()
         }
         emojiPaint.alpha = 255
     }
 
-    /** Bundled iOS-style artwork, decoded once and kept for the life of the view. */
-    private fun emojiBitmap(index: Int): Bitmap? {
-        emojiBitmaps.getOrNull(index)?.let { return it }
-        val id = EMOJI_RES.getOrNull(index) ?: return null
-        val bmp = try {
-            BitmapFactory.decodeResource(resources, id)
-        } catch (e: OutOfMemoryError) {
-            null
+    private fun drawEmojiCategoryIcon(canvas: Canvas, id: String, cx: Float, cy: Float) {
+        when (id) {
+            "recent" -> {
+                // Clock face
+                canvas.drawCircle(cx, cy, dp(6.5f), iconPaint)
+                canvas.drawLine(cx, cy - dp(1f), cx, cy + dp(2.5f), iconPaint)
+                canvas.drawLine(cx, cy + dp(2.5f), cx + dp(2.5f), cy + dp(2.5f), iconPaint)
+            }
+            "smileys" -> {
+                canvas.drawCircle(cx, cy, dp(6.5f), iconPaint)
+                iconFillPaint.color = iconPaint.color
+                canvas.drawCircle(cx - dp(2.2f), cy - dp(1.8f), dp(1.1f), iconFillPaint)
+                canvas.drawCircle(cx + dp(2.2f), cy - dp(1.8f), dp(1.1f), iconFillPaint)
+                tmpRect.set(cx - dp(3.8f), cy - dp(1.8f), cx + dp(3.8f), cy + dp(4.2f))
+                canvas.drawArc(tmpRect, 22f, 136f, false, iconPaint)
+            }
+            "people" -> {
+                canvas.drawCircle(cx, cy - dp(2.6f), dp(3f), iconPaint)
+                tmpRect.set(cx - dp(6f), cy + dp(1.8f), cx + dp(6f), cy + dp(7.5f))
+                canvas.drawArc(tmpRect, 0f, 180f, false, iconPaint)
+            }
+            "animals" -> {
+                // Simple paw / pet face
+                canvas.drawCircle(cx, cy, dp(5f), iconPaint)
+                canvas.drawCircle(cx - dp(4.5f), cy - dp(3f), dp(2.2f), iconPaint)
+                canvas.drawCircle(cx + dp(4.5f), cy - dp(3f), dp(2.2f), iconPaint)
+            }
+            "food" -> {
+                // Apple-ish shape
+                tmpRect.set(cx - dp(5f), cy - dp(4f), cx + dp(5f), cy + dp(5f))
+                canvas.drawArc(tmpRect, 0f, 360f, false, iconPaint)
+                canvas.drawLine(cx + dp(1.5f), cy - dp(4.5f), cx + dp(3.5f), cy - dp(6.5f), iconPaint)
+            }
+            "activities" -> {
+                // Ball
+                canvas.drawCircle(cx, cy, dp(6f), iconPaint)
+                canvas.drawLine(cx - dp(4.2f), cy - dp(4.2f), cx + dp(4.2f), cy + dp(4.2f), iconPaint)
+            }
+            "travel" -> {
+                // Plane
+                canvas.drawLine(cx - dp(6f), cy + dp(2f), cx + dp(6f), cy - dp(2f), iconPaint)
+                canvas.drawLine(cx + dp(2f), cy - dp(5f), cx + dp(6f), cy - dp(2f), iconPaint)
+                canvas.drawLine(cx + dp(2f), cy - dp(5f), cx + dp(0.5f), cy + dp(1f), iconPaint)
+            }
+            "objects" -> {
+                // Lightbulb / object
+                tmpRect.set(cx - dp(3.5f), cy - dp(6f), cx + dp(3.5f), cy + dp(2f))
+                canvas.drawArc(tmpRect, 0f, 360f, false, iconPaint)
+                canvas.drawLine(cx - dp(3.5f), cy + dp(2f), cx - dp(3.5f), cy + dp(4.5f), iconPaint)
+                canvas.drawLine(cx + dp(3.5f), cy + dp(2f), cx + dp(3.5f), cy + dp(4.5f), iconPaint)
+                canvas.drawLine(cx - dp(3.5f), cy + dp(4.5f), cx + dp(3.5f), cy + dp(4.5f), iconPaint)
+            }
+            "symbols" -> {
+                // Heart
+                val path = Path()
+                path.moveTo(cx, cy + dp(3.5f))
+                path.cubicTo(cx - dp(6f), cy - dp(2f), cx - dp(6f), cy - dp(6f), cx, cy - dp(3f))
+                path.cubicTo(cx + dp(6f), cy - dp(6f), cx + dp(6f), cy - dp(2f), cx, cy + dp(3.5f))
+                path.close()
+                canvas.drawPath(path, iconPaint)
+            }
+            "flags" -> {
+                // Flag
+                canvas.drawLine(cx - dp(5f), cy + dp(6f), cx - dp(5f), cy - dp(6f), iconPaint)
+                tmpRect.set(cx - dp(5f), cy - dp(6f), cx + dp(6f), cy + dp(1f))
+                canvas.drawRect(tmpRect, iconPaint)
+            }
         }
-        emojiBitmaps[index] = bmp
-        return bmp
     }
 
     private fun drawClipPanel(canvas: Canvas, now: Long) {
@@ -1931,6 +2062,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             when (currentPanel) {
                 Panel.EMOJI -> {
+                    val tab = emojiTabAt(x, y)
+                    if (tab >= 0) {
+                        pressedEmojiTab = tab
+                        feedback()
+                        invalidate()
+                        return
+                    }
                     val idx = emojiIndexAt(x, y)
                     if (idx >= 0) {
                         pressedEmoji = idx
@@ -1967,7 +2105,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
         }
 
-        val lk = laidKeys.firstOrNull { it.rect.contains(x, y) } ?: return
+        val lk = findKeyAt(x, y) ?: return
         pressKey(lk, x, y, now)
     }
 
@@ -2011,11 +2149,16 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (currentPanel != null) {
             if (pressedKey != null) {
                 val pk = pressedKey!!
-                if (pk.key.type != KeyType.BACKSPACE && !pk.rect.contains(x, y)) cancelPressedKey(now)
+                hitRect(pk, tmpRect)
+                if (pk.key.type != KeyType.BACKSPACE && !tmpRect.contains(x, y)) cancelPressedKey(now)
                 return
             }
             when (currentPanel) {
                 Panel.EMOJI -> {
+                    if (pressedEmojiTab >= 0 && emojiTabAt(x, y) != pressedEmojiTab) {
+                        pressedEmojiTab = -1
+                        invalidate()
+                    }
                     if (pressedEmoji >= 0 && emojiIndexAt(x, y) != pressedEmoji) {
                         pressedEmoji = -1
                         invalidate()
@@ -2060,7 +2203,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             return
         }
-        if (!pk.rect.contains(x, y)) {
+        hitRect(pk, tmpRect)
+        if (!tmpRect.contains(x, y)) {
             cancelPressedKey(now)
         }
     }
@@ -2106,11 +2250,22 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             when (currentPanel) {
                 Panel.EMOJI -> {
-                    val idx = pressedEmoji
-                    pressedEmoji = -1
-                    if (idx >= 0 && emojiIndexAt(x, y) == idx) {
+                    val tab = pressedEmojiTab
+                    pressedEmojiTab = -1
+                    if (tab >= 0 && emojiTabAt(x, y) == tab) {
                         feedback()
-                        service.commitEmoji(Layouts.emojis[idx])
+                        emojiCategory = tab
+                        emojiPageOffset = 0
+                        pressedEmoji = -1
+                        invalidate()
+                    } else {
+                        val idx = pressedEmoji
+                        pressedEmoji = -1
+                        if (idx >= 0 && emojiIndexAt(x, y) == idx) {
+                            feedback()
+                            val emoji = EmojiData.categories.getOrNull(emojiCategory)?.emojis?.getOrNull(idx) ?: return
+                            service.commitEmoji(emoji)
+                        }
                     }
                 }
                 Panel.CLIP -> {
@@ -2193,14 +2348,16 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 invalidate()
                 return
             }
-            val inZone = x >= pk.rect.left - dp(8f) && x <= pk.rect.right + dp(8f) &&
-                y >= pk.rect.top - dp(18f) && y <= pk.rect.bottom + dp(18f)
+            hitRect(pk, tmpRect)
+            val inZone = x >= tmpRect.left - dp(8f) && x <= tmpRect.right + dp(8f) &&
+                y >= tmpRect.top - dp(18f) && y <= tmpRect.bottom + dp(18f)
             if (inZone) service.onSpace()
             invalidate()
             return
         }
         if (pk.key.id == "bar_space") {
-            if (pk.rect.contains(x, y)) service.onSpace()
+            hitRect(pk, tmpRect)
+            if (tmpRect.contains(x, y)) service.onSpace()
             invalidate()
             return
         }
@@ -2210,11 +2367,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             return
         }
         if (pk.key.type == KeyType.EMOJI) {
-            if (pk.rect.contains(x, y)) togglePanel(Panel.EMOJI)
+            hitRect(pk, tmpRect)
+            if (tmpRect.contains(x, y)) togglePanel(Panel.EMOJI)
             invalidate()
             return
         }
-        if (pk.rect.contains(x, y)) {
+        hitRect(pk, tmpRect)
+        if (tmpRect.contains(x, y)) {
             service.onKey(pk.key)
         }
         invalidate()
@@ -2270,6 +2429,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private fun cancelTouch(now: Long) {
         pressedTool = null
         pressedSuggestion = -1
+        pressedEmojiTab = -1
         pressedEmoji = -1
         pressedClip = null
         pressedPhrase = -1
@@ -2285,6 +2445,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private fun clearPressedState() {
         pressedTool = null
         pressedSuggestion = -1
+        pressedEmojiTab = -1
         pressedEmoji = -1
         pressedClip = null
         pressedPhrase = -1
@@ -2299,10 +2460,20 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     private fun emojiIndexAt(x: Float, y: Float): Int {
         if (!emojiGridRect.contains(x, y)) return -1
-        val col = ((x - emojiGridRect.left) / (emojiGridRect.width() / 8f)).toInt().coerceIn(0, 7)
-        val row = ((y - emojiGridRect.top) / (emojiGridRect.height() / 5f)).toInt().coerceIn(0, 4)
-        val idx = row * 8 + col
-        return if (idx in Layouts.emojis.indices) idx else -1
+        val cols = 8
+        val rows = 5
+        val col = ((x - emojiGridRect.left) / (emojiGridRect.width() / cols)).toInt().coerceIn(0, cols - 1)
+        val row = ((y - emojiGridRect.top) / (emojiGridRect.height() / rows)).toInt().coerceIn(0, rows - 1)
+        val idx = emojiPageOffset + row * cols + col
+        val emojis = EmojiData.categories.getOrNull(emojiCategory)?.emojis ?: return -1
+        return if (idx in emojis.indices) idx else -1
+    }
+
+    private fun emojiTabAt(x: Float, y: Float): Int {
+        for ((i, rect) in emojiTabRects.withIndex()) {
+            if (rect.contains(x, y)) return i
+        }
+        return -1
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2424,20 +2595,17 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         private const val TRAIL_MS = 190L
         private val TAB_IDS = arrayOf("emoji", "clip", "phrase", "settings")
 
-        private val EMOJI_RES = intArrayOf(
-            R.drawable.emoji_00, R.drawable.emoji_01, R.drawable.emoji_02, R.drawable.emoji_03, R.drawable.emoji_04, R.drawable.emoji_05, R.drawable.emoji_06, R.drawable.emoji_07, R.drawable.emoji_08, R.drawable.emoji_09, R.drawable.emoji_10, R.drawable.emoji_11, R.drawable.emoji_12, R.drawable.emoji_13, R.drawable.emoji_14, R.drawable.emoji_15, R.drawable.emoji_16, R.drawable.emoji_17, R.drawable.emoji_18, R.drawable.emoji_19, R.drawable.emoji_20, R.drawable.emoji_21, R.drawable.emoji_22, R.drawable.emoji_23, R.drawable.emoji_24, R.drawable.emoji_25, R.drawable.emoji_26, R.drawable.emoji_27, R.drawable.emoji_28, R.drawable.emoji_29, R.drawable.emoji_30, R.drawable.emoji_31, R.drawable.emoji_32, R.drawable.emoji_33, R.drawable.emoji_34, R.drawable.emoji_35, R.drawable.emoji_36, R.drawable.emoji_37, R.drawable.emoji_38, R.drawable.emoji_39
-        )
-
         /** Room reserved under the keys for the gesture bar / navigation buttons. */
         private const val IF_COMPACT_MIN_H = 168f
 
         /** Height the keyboard would like, in dp, for the current configuration. */
-        fun naturalHeightDp(cfg: LumenConfig, panelOpen: Boolean = false): Float {
+        fun naturalHeightDp(cfg: LumenConfig, panelOpen: Boolean = false, landscape: Boolean = false): Float {
             val margin = 6f + PAD_TOP + PAD_BOTTOM
             if (panelOpen) {
                 return margin + TOOLBAR_H + 6f + PANEL_TABS_H + 6f + PANEL_BAR_H + BAR_GAP + 186f
             }
-            val rows = if (cfg.numberRow) 5 else 4
+            val punctuationRow = if (cfg.iosLayout && landscape) 1 else 0
+            val rows = (if (cfg.numberRow) 5 else 4) + punctuationRow
             val header = if (cfg.toolbarVisible) TOOLBAR_H + 4f else 0f
             val strip = if (cfg.suggestions) STRIP_H + (if (cfg.iosLayout) 9f else 4f) else 2f
             return margin + header + strip +
@@ -2460,7 +2628,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
         fun requiredHeightPx(context: Context, cfg: LumenConfig, panelOpen: Boolean = false): Int {
             val wDp = context.resources.configuration.screenWidthDp.toFloat()
-            val natural = naturalHeightDp(cfg, panelOpen)
+            val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val natural = naturalHeightDp(cfg, panelOpen, landscape)
             val capped = min(natural, maxHeightDp(context.resources.configuration, wDp))
             return context.dpInt(capped)
         }

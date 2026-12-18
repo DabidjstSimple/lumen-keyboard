@@ -33,6 +33,22 @@ object Layouts {
         "1234567890".map { d -> char("num_$d", d.toString(), d.toString()) }
     )
 
+    /** Top punctuation row used in landscape / when enabled. */
+    private val iosPunctuationRow: KeyRow = KeyRow(
+        listOf(
+            char("punc_apostrophe", "'", "'", 1f),
+            char("punc_comma", ",", ",", 1f),
+            char("punc_period", ".", ".", 1f),
+            char("punc_question", "?", "?", 1f),
+            char("punc_exclaim", "!", "!", 1f),
+            char("punc_colon", ":", ":", 1f),
+            char("punc_semicolon", ";", ";", 1f),
+            char("punc_quote", "\"", "\"", 1f),
+            char("punc_dash", "-", "-", 1f),
+            char("punc_slash", "/", "/", 1f)
+        )
+    )
+
     private val letterRow1: KeyRow = KeyRow(
         "QWERTYUIOP".map { c ->
             val upper = c.toString()
@@ -73,13 +89,15 @@ object Layouts {
         )
     )
 
-    /** iPhone arrangement: ?123, emoji, space, return. */
+    /** iPhone arrangement: ?123, emoji, comma, space, period, return. */
     private val iosLetterRow4: KeyRow = KeyRow(
         listOf(
-            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.32f),
-            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.0f),
-            Key("space", "space", KeyType.SPACE, weight = 4.3f),
-            Key("enter", "ENTER", KeyType.ENTER, weight = 1.7f)
+            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.25f),
+            Key("emoji", "emoji", KeyType.EMOJI, weight = 0.95f),
+            char("comma", ",", ",", 0.85f),
+            Key("space", "space", KeyType.SPACE, weight = 3.6f),
+            char("period", ".", ".", 0.85f),
+            Key("enter", "ENTER", KeyType.ENTER, weight = 1.65f)
         )
     )
 
@@ -102,6 +120,12 @@ object Layouts {
     private val symbolExtraRow: KeyRow = KeyRow(
         listOf("_", "<", ">", "~", "\\", "|", "^", "`", "€", "£").mapIndexed { i, s ->
             char("sym4_$i", s, s)
+        }
+    )
+
+    private val symbolMoreRow: KeyRow = KeyRow(
+        listOf("±", "§", "©", "®", "™", "°", "•", "·", "«", "»").mapIndexed { i, s ->
+            char("sym5_$i", s, s)
         }
     )
 
@@ -128,18 +152,26 @@ object Layouts {
         )
     )
 
-    fun rows(symbols: Boolean, numberRowEnabled: Boolean, iosLayout: Boolean = true): List<KeyRow> {
+    /**
+     * Build the visible rows.
+     * @param landscape adds the extra iPad-style punctuation row above the letters.
+     */
+    fun rows(symbols: Boolean, numberRowEnabled: Boolean, iosLayout: Boolean = true, landscape: Boolean = false): List<KeyRow> {
         if (symbols) {
             return buildList {
                 add(symbolRow1)
                 add(symbolRow2)
                 add(symbolRow3)
-                if (numberRowEnabled) add(symbolExtraRow)
+                if (numberRowEnabled) {
+                    add(symbolExtraRow)
+                    add(symbolMoreRow)
+                }
                 add(if (iosLayout) iosSymbolRow4 else symbolRow4)
             }
         }
         return buildList {
             if (numberRowEnabled) add(numberRow)
+            if (iosLayout && landscape) add(iosPunctuationRow)
             add(letterRow1)
             add(letterRow2)
             add(letterRow3)
@@ -160,15 +192,11 @@ object Layouts {
             EditorInfo.IME_ACTION_SEND -> "SEND"
             EditorInfo.IME_ACTION_NEXT -> "NEXT"
             EditorInfo.IME_ACTION_DONE -> "DONE"
+            EditorInfo.IME_ACTION_PREVIOUS -> "PREVIOUS"
             else -> "ENTER"
         }
     }
 
-    val emojis: List<String> = listOf(
-        "😀", "😄", "😂", "🥹", "😊", "😍", "😘", "😎",
-        "🤩", "🥳", "😇", "🙃", "😉", "😌", "😴", "🤔",
-        "🙌", "👏", "🙏", "💪", "👍", "👎", "👌", "✌️",
-        "🤝", "💜", "💙", "💚", "💛", "❤️", "🔥", "✨",
-        "🎉", "💯", "✅", "🌈", "☀️", "🌙", "☕", "🚀"
-    )
+    /** Backwards-compatible alias: the first 40 emoji used by legacy code paths. */
+    val emojis: List<String> = EmojiData.categories[1].emojis.take(40)
 }

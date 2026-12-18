@@ -190,6 +190,10 @@ data class LumenConfig(
     val keyGapDp: Int,
     val rowGapDp: Int,
     val sideMarginDp: Int,
+    /** Text size multiplier (100 = 1.0x). */
+    val keyTextSize: Int,
+    /** Extra touch padding around each key, in dp. */
+    val keyHitboxDp: Int,
     val animation: Int,
     val oneHand: Int,
     val haptics: Boolean,
@@ -243,6 +247,16 @@ class Prefs(context: Context) {
     var sideMarginDp: Int
         get() = sp.getInt("side_margin", 3).coerceIn(MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)
         set(value) = sp.edit().putInt("side_margin", value.coerceIn(MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)).apply()
+
+    /** Key label text size, 100 = 1.0x. */
+    var keyTextSize: Int
+        get() = sp.getInt("key_text_size", 100).coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
+        set(value) = sp.edit().putInt("key_text_size", value.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)).apply()
+
+    /** Extra invisible touch padding around each key. */
+    var keyHitboxDp: Int
+        get() = sp.getInt("key_hitbox", 0).coerceIn(MIN_HITBOX, MAX_HITBOX)
+        set(value) = sp.edit().putInt("key_hitbox", value.coerceIn(MIN_HITBOX, MAX_HITBOX)).apply()
 
     /** 0 = off, 1 = subtle, 2 = fluid, 3 = wild. */
     var animation: Int
@@ -340,6 +354,8 @@ class Prefs(context: Context) {
             keyGapDp = keyGapDp,
             rowGapDp = rowGapDp,
             sideMarginDp = sideMarginDp,
+            keyTextSize = keyTextSize,
+            keyHitboxDp = keyHitboxDp,
             animation = animation,
             oneHand = oneHand,
             haptics = haptics,
@@ -373,6 +389,10 @@ class Prefs(context: Context) {
         const val MAX_ROW_GAP = 18
         const val MIN_SIDE_MARGIN = 0
         const val MAX_SIDE_MARGIN = 24
+        const val MIN_TEXT_SIZE = 70
+        const val MAX_TEXT_SIZE = 140
+        const val MIN_HITBOX = 0
+        const val MAX_HITBOX = 16
         const val MAX_PHRASES = 8
         val DEFAULT_PHRASES = listOf(
             "On my way! 🚗",
