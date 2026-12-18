@@ -80,15 +80,17 @@ object Layouts {
             Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.5f)
     )
 
-    /** Portrait bottom row: ?123, emoji, comma, space, period, return. */
+    /** Portrait bottom row: ?123, emoji, comma, space, period, return.
+     *  Weights sum to exactly 10 so this row shares the same 10-column grid as every
+     *  other row; otherwise its keys render wider and break vertical alignment. */
     private val iosLetterRow4: KeyRow = KeyRow(
         listOf(
-            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.25f),
-            Key("emoji", "emoji", KeyType.EMOJI, weight = 0.95f),
-            char("comma", ",", ",", 0.85f),
-            Key("space", "space", KeyType.SPACE, weight = 3.6f),
-            char("period", ".", ".", 0.85f),
-            Key("enter", "ENTER", KeyType.ENTER, weight = 1.65f)
+            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.35f),
+            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.05f),
+            char("comma", ",", ",", 0.95f),
+            Key("space", "space", KeyType.SPACE, weight = 3.95f),
+            char("period", ".", ".", 0.95f),
+            Key("enter", "ENTER", KeyType.ENTER, weight = 1.75f)
         )
     )
 
@@ -129,12 +131,12 @@ object Layouts {
         listOf(
             Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.20f),
             char("qmark", "?", "?", 0.80f),
-            Key("sym_page", "#+=", KeyType.MODE_SYMPAGE, weight = 1.30f),
-            Key("space", "space", KeyType.SPACE, weight = 3.00f),
+            Key("sym_page", "#+=", KeyType.MODE_SYMPAGE, weight = 1.25f),
+            Key("space", "space", KeyType.SPACE, weight = 2.95f),
             char("bang", "!", "!", 0.80f),
             char("comma", ",", ",", 0.80f),
             char("period", ".", ".", 0.80f),
-            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.50f)
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.40f)
         )
     )
 
@@ -142,12 +144,12 @@ object Layouts {
         listOf(
             Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.20f),
             char("qmark", "?", "?", 0.80f),
-            Key("sym_page", "?123", KeyType.MODE_SYMPAGE, weight = 1.30f),
-            Key("space", "space", KeyType.SPACE, weight = 3.00f),
+            Key("sym_page", "?123", KeyType.MODE_SYMPAGE, weight = 1.25f),
+            Key("space", "space", KeyType.SPACE, weight = 2.95f),
             char("bang", "!", "!", 0.80f),
             char("comma", ",", ",", 0.80f),
             char("period", ".", ".", 0.80f),
-            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.50f)
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.40f)
         )
     )
 

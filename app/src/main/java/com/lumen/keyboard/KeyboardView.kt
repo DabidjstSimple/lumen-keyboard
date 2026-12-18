@@ -645,10 +645,22 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         var index = 0
         val gapX = dp(config.keyGapDp.toFloat())
         val gapY = dp(config.rowGapDp.toFloat()) * if (compact) 0.55f else 1f
+
+        // Single shared unit derived from a full 10-column row. Every weight-1 key is now
+        // exactly the same width across EVERY row (letters, numbers, symbols and bottom
+        // row alike), so columns line up vertically in both portrait and landscape.
+        // The old code recomputed the unit per row from that row's own key count/weight,
+        // which made 9-key rows and short symbol rows stretch to fill the width and look
+        // misaligned.
+        val columns = 10f
+        val unit = (contentWidth - gapX * (columns - 1f)) / columns
+
         for ((rowIndex, row) in rows.withIndex()) {
             val totalWeight = row.keys.sumOf { it.weight.toDouble() }.toFloat()
-            val unit = (contentWidth - gapX * (row.keys.size - 1)) / totalWeight
-            var x = contentLeft
+            // Width this row occupies on the shared grid. Rows whose weights sum to less
+            // than the grid (e.g. 5-key bracket rows) are centred instead of stretched.
+            val rowWidth = unit * totalWeight + gapX * (row.keys.size - 1)
+            var x = contentLeft + (contentWidth - rowWidth) / 2f
             for (key in row.keys) {
                 val kw = unit * key.weight
                 if (key.type != KeyType.SPACER) {
