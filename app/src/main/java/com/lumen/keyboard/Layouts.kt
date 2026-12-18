@@ -144,11 +144,13 @@ object Layouts {
     /** iPhone symbol layer: ABC, emoji, space, ., backspace. */
     private val iosSymbolRow4: KeyRow = KeyRow(
         listOf(
-            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.32f),
-            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.0f),
-            Key("space", "space", KeyType.SPACE, weight = 3.4f),
-            char("period", ".", ".", 1.0f),
-            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.5f)
+            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.2f),
+            char("question", "?", "?", 0.8f),
+            Key("emoji", "emoji", KeyType.EMOJI, weight = 0.85f),
+            Key("space", "space", KeyType.SPACE, weight = 2.85f),
+            char("exclaim", "!", "!", 0.8f),
+            char("period", ".", ".", 0.85f),
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.35f)
         )
     )
 

@@ -378,7 +378,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val h = if (height > 0) height.toFloat() else measuredHeight.toFloat()
         if (h <= 0f) return
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val naturalDp = naturalHeightDp(config, panel != null, landscape)
+        val naturalDp = naturalHeightDp(config, panel != null, landscape, symbols)
         val limitDp = maxHeightDp(resources.configuration, w / resources.displayMetrics.density)
         compact = limitDp + 0.5f < naturalDp
         val capH = (
@@ -399,7 +399,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             else -> (w - contentWidth) / 2f
         }
 
-        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null, landscape))).coerceIn(0.45f, 1f) else 1f
+        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null, landscape, symbols))).coerceIn(0.45f, 1f) else 1f
         val top = dp(PAD_TOP) * scale.coerceAtLeast(0.5f)
         val showToolbar = config.toolbarVisible
         if (showToolbar) {
@@ -2599,13 +2599,21 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         private const val IF_COMPACT_MIN_H = 168f
 
         /** Height the keyboard would like, in dp, for the current configuration. */
-        fun naturalHeightDp(cfg: LumenConfig, panelOpen: Boolean = false, landscape: Boolean = false): Float {
+        fun naturalHeightDp(
+            cfg: LumenConfig,
+            panelOpen: Boolean = false,
+            landscape: Boolean = false,
+            symbols: Boolean = false
+        ): Float {
             val margin = 6f + PAD_TOP + PAD_BOTTOM
             if (panelOpen) {
                 return margin + TOOLBAR_H + 6f + PANEL_TABS_H + 6f + PANEL_BAR_H + BAR_GAP + 186f
             }
-            val punctuationRow = if (cfg.iosLayout && landscape) 1 else 0
-            val rows = (if (cfg.numberRow) 5 else 4) + punctuationRow
+            val punctuationRow = if (cfg.iosLayout && !symbols && landscape) 1 else 0
+            val rows = when {
+                symbols -> (if (cfg.numberRow) 6 else 4) + punctuationRow
+                else -> (if (cfg.numberRow) 5 else 4) + punctuationRow
+            }
             val header = if (cfg.toolbarVisible) TOOLBAR_H + 4f else 0f
             val strip = if (cfg.suggestions) STRIP_H + (if (cfg.iosLayout) 9f else 4f) else 2f
             return margin + header + strip +
@@ -2629,7 +2637,9 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         fun requiredHeightPx(context: Context, cfg: LumenConfig, panelOpen: Boolean = false): Int {
             val wDp = context.resources.configuration.screenWidthDp.toFloat()
             val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val natural = naturalHeightDp(cfg, panelOpen, landscape)
+            val letter = naturalHeightDp(cfg, panelOpen, landscape, symbols = false)
+            val symbol = naturalHeightDp(cfg, panelOpen, landscape, symbols = true)
+            val natural = maxOf(letter, symbol)
             val capped = min(natural, maxHeightDp(context.resources.configuration, wDp))
             return context.dpInt(capped)
         }
