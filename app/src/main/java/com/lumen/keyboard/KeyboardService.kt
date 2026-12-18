@@ -247,6 +247,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             KeyType.ENTER -> onEnter()
             KeyType.MODE_NUM -> keyboardView?.showSymbols(true)
             KeyType.MODE_ABC -> keyboardView?.showLetters()
+            KeyType.MODE_SYMPAGE -> keyboardView?.toggleSymbolPage()
             KeyType.EMOJI, KeyType.SPACER -> Unit
         }
     }

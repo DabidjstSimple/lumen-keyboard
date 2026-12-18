@@ -358,7 +358,7 @@ class SettingsActivity : AppCompatActivity() {
         // About
         content.addView(sectionLabel("ABOUT"), matchLp(top = 22f, bottom = 8f))
         val aboutCard = card()
-        aboutCard.addView(textView("Lumen Keyboard  ·  v1.2.1", 15f, Color.WHITE, LumenType.bold))
+        aboutCard.addView(textView("Lumen Keyboard  ·  v1.3.0", 15f, Color.WHITE, LumenType.bold))
         aboutCard.addView(
             textView("A local-first keyboard. No internet permission, no analytics, no account. Your typing, clips and phrases stay on this device.", 12f, muted, LumenType.regular).apply {
                 setLineSpacing(dp(2f), 1f)

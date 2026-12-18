@@ -8,6 +8,7 @@ enum class KeyType {
     BACKSPACE,
     MODE_NUM,
     MODE_ABC,
+    MODE_SYMPAGE,
     EMOJI,
     SPACE,
     ENTER,
@@ -33,7 +34,7 @@ object Layouts {
         "1234567890".map { d -> char("num_$d", d.toString(), d.toString()) }
     )
 
-    /** Top punctuation row used in landscape / when enabled. */
+    /** Top punctuation row used in landscape. */
     private val iosPunctuationRow: KeyRow = KeyRow(
         listOf(
             char("punc_apostrophe", "'", "'", 1f),
@@ -79,17 +80,7 @@ object Layouts {
             Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.5f)
     )
 
-    private val letterRow4: KeyRow = KeyRow(
-        listOf(
-            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.45f),
-            char("comma", ",", ",", 0.95f),
-            Key("space", "space", KeyType.SPACE, weight = 5.1f),
-            char("period", ".", ".", 0.95f),
-            Key("enter", "ENTER", KeyType.ENTER, weight = 1.55f)
-        )
-    )
-
-    /** iPhone arrangement: ?123, emoji, comma, space, period, return. */
+    /** Portrait bottom row: ?123, emoji, comma, space, period, return. */
     private val iosLetterRow4: KeyRow = KeyRow(
         listOf(
             Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.25f),
@@ -101,74 +92,87 @@ object Layouts {
         )
     )
 
-    private val symbolRow1: KeyRow = KeyRow(
-        "1234567890".map { d -> char("sym_$d", d.toString(), d.toString()) }
-    )
-
-    private val symbolRow2: KeyRow = KeyRow(
-        listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/").mapIndexed { i, s ->
-            char("sym2_$i", s, s)
-        }
-    )
-
-    private val symbolRow3: KeyRow = KeyRow(
-        listOf("[", "]", "{", "}", "=", "*", "\"", "'", ":", ";").mapIndexed { i, s ->
-            char("sym3_$i", s, s)
-        }
-    )
-
-    private val symbolExtraRow: KeyRow = KeyRow(
-        listOf("_", "<", ">", "~", "\\", "|", "^", "`", "€", "£").mapIndexed { i, s ->
-            char("sym4_$i", s, s)
-        }
-    )
-
-    private val symbolMoreRow: KeyRow = KeyRow(
-        listOf("±", "§", "©", "®", "™", "°", "•", "·", "«", "»").mapIndexed { i, s ->
-            char("sym5_$i", s, s)
-        }
-    )
-
-    private val symbolRow4: KeyRow = KeyRow(
+    private val letterRow4: KeyRow = KeyRow(
         listOf(
-            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.5f),
-            char("comma", ",", ",", 0.9f),
-            char("question", "?", "?", 0.9f),
-            Key("space", "space", KeyType.SPACE, weight = 2.7f),
-            char("exclaim", "!", "!", 0.9f),
-            char("period", ".", ".", 0.9f),
-            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.6f)
+            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.45f),
+            char("comma", ",", ",", 0.95f),
+            Key("space", "space", KeyType.SPACE, weight = 5.1f),
+            char("period", ".", ".", 0.95f),
+            Key("enter", "ENTER", KeyType.ENTER, weight = 1.55f)
         )
     )
 
-    /** iPhone symbol layer: ABC, emoji, space, ., backspace. */
-    private val iosSymbolRow4: KeyRow = KeyRow(
+    // ---------------------------------------------------------------------------------------------
+    // Symbol pages. Every page has the SAME number of rows as the letter keyboard, so switching
+    // layers never leaves a floating gap above the navigation bar.
+    // ---------------------------------------------------------------------------------------------
+
+    private fun row(id: String, chars: String): KeyRow = KeyRow(
+        chars.mapIndexed { i, c -> char("${id}_$i", c.toString(), c.toString()) }
+    )
+
+    private val symNumbers = row("symn", "1234567890")
+    private val symBasic1 = row("symb1", "@#$%&-+()/")
+    private val symBrackets = row("symbr", "[]{}=")
+    private val symPunc = row("symp", ",.?!\"':;")
+    private val symPuncExtra = row("sympx", "—…¿¡°·•™©®")
+    private val symMore1 = row("symm1", "^`€£¥¢§±×÷")
+    private val symMore2 = row("symm2", "≠≈≤≥∞√•·«»")
+    private val symMore3 = row("symm3", "¼½¾←→↑↓★☆♥♦")
+
+    /** Page 0 grid rows, most useful first. */
+    private val symbolPage0Rows = listOf(symNumbers, symBasic1, symBrackets, symPunc, symPuncExtra)
+    /** Page 1 grid rows, most useful first. Numbers repeated so digits stay reachable. */
+    private val symbolPage1Rows = listOf(symNumbers, symMore1, symMore2, symMore3, symPunc)
+
+    private val symbolBottom0: KeyRow = KeyRow(
         listOf(
-            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.2f),
-            char("question", "?", "?", 0.8f),
-            Key("emoji", "emoji", KeyType.EMOJI, weight = 0.85f),
-            Key("space", "space", KeyType.SPACE, weight = 2.85f),
-            char("exclaim", "!", "!", 0.8f),
-            char("period", ".", ".", 0.85f),
-            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.35f)
+            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.20f),
+            char("qmark", "?", "?", 0.80f),
+            Key("sym_page", "#+=", KeyType.MODE_SYMPAGE, weight = 1.30f),
+            Key("space", "space", KeyType.SPACE, weight = 3.00f),
+            char("bang", "!", "!", 0.80f),
+            char("comma", ",", ",", 0.80f),
+            char("period", ".", ".", 0.80f),
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.50f)
+        )
+    )
+
+    private val symbolBottom1: KeyRow = KeyRow(
+        listOf(
+            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.20f),
+            char("qmark", "?", "?", 0.80f),
+            Key("sym_page", "?123", KeyType.MODE_SYMPAGE, weight = 1.30f),
+            Key("space", "space", KeyType.SPACE, weight = 3.00f),
+            char("bang", "!", "!", 0.80f),
+            char("comma", ",", ",", 0.80f),
+            char("period", ".", ".", 0.80f),
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.50f)
         )
     )
 
     /**
      * Build the visible rows.
-     * @param landscape adds the extra iPad-style punctuation row above the letters.
+     *
+     * Letter and symbol layers always contain the same number of rows for a given configuration,
+     * which keeps the keyboard packed against the bottom bar in every mode. The number-row toggle
+     * and landscape punctuation row each add exactly one row to every layer.
+     *
+     * @param symbolPage 0 = numbers / common symbols, 1 = the "second slide" of extra symbols.
      */
-    fun rows(symbols: Boolean, numberRowEnabled: Boolean, iosLayout: Boolean = true, landscape: Boolean = false): List<KeyRow> {
+    fun rows(
+        symbols: Boolean,
+        numberRowEnabled: Boolean,
+        iosLayout: Boolean = true,
+        landscape: Boolean = false,
+        symbolPage: Int = 0
+    ): List<KeyRow> {
+        val gridRows = (if (numberRowEnabled) 4 else 3) + (if (iosLayout && landscape) 1 else 0)
         if (symbols) {
+            val pool = if (symbolPage == 1) symbolPage1Rows else symbolPage0Rows
             return buildList {
-                add(symbolRow1)
-                add(symbolRow2)
-                add(symbolRow3)
-                if (numberRowEnabled) {
-                    add(symbolExtraRow)
-                    add(symbolMoreRow)
-                }
-                add(if (iosLayout) iosSymbolRow4 else symbolRow4)
+                addAll(pool.take(gridRows.coerceAtMost(pool.size)))
+                add(if (symbolPage == 1) symbolBottom1 else symbolBottom0)
             }
         }
         return buildList {

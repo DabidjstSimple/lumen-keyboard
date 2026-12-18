@@ -67,6 +67,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     private var enterLabel: String = "ENTER"
     private var symbols: Boolean = false
+    /** 0 = numbers + common symbols, 1 = the second slide of extra symbols. */
+    private var symbolPage: Int = 0
     private var panel: Panel? = null
     private var visible: Boolean = false
     private var openTime: Long = 0L
@@ -105,6 +107,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     // Interaction state
     private var activePointerId = -1
+    /** Per-pointer key tracking so two thumbs typing at once never drop a keypress. */
+    private val pointerPresses = HashMap<Int, LaidKey>()
     private var pressedKey: LaidKey? = null
     private var pressedTool: String? = null
     private var pressedSuggestion: Int = -1
@@ -235,6 +239,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (previousTheme != theme.id) themeChangeTime = SystemClock.uptimeMillis()
         if (resetMode) {
             symbols = false
+            symbolPage = 0
             panel = null
         }
         clearPressedState()
@@ -287,7 +292,20 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val targetSymbols = show
         if (symbols == targetSymbols && panel == null) return
         symbols = targetSymbols
+        if (symbols) symbolPage = 0
         panel = null
+        modeChangeTime = SystemClock.uptimeMillis()
+        lastInteraction = modeChangeTime
+        clearPressedState()
+        pressAnims.clear()
+        recompute()
+        invalidate()
+    }
+
+    /** Flip between the two symbol slides. Keeps the same height, so no re-measure needed. */
+    fun toggleSymbolPage() {
+        if (!symbols || panel != null) return
+        symbolPage = if (symbolPage == 0) 1 else 0
         modeChangeTime = SystemClock.uptimeMillis()
         lastInteraction = modeChangeTime
         clearPressedState()
@@ -300,6 +318,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         measuredHeight = 0
         if (!symbols && panel == null) return
         symbols = false
+        symbolPage = 0
         panel = null
         modeChangeTime = SystemClock.uptimeMillis()
         lastInteraction = modeChangeTime
@@ -378,7 +397,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val h = if (height > 0) height.toFloat() else measuredHeight.toFloat()
         if (h <= 0f) return
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val naturalDp = naturalHeightDp(config, panel != null, landscape, symbols)
+        val naturalDp = naturalHeightDp(config, panel != null, landscape)
         val limitDp = maxHeightDp(resources.configuration, w / resources.displayMetrics.density)
         compact = limitDp + 0.5f < naturalDp
         val capH = (
@@ -399,7 +418,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             else -> (w - contentWidth) / 2f
         }
 
-        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null, landscape, symbols))).coerceIn(0.45f, 1f) else 1f
+        val scale = if (compact) (capH / dp(naturalHeightDp(config, panel != null, landscape))).coerceIn(0.45f, 1f) else 1f
         val top = dp(PAD_TOP) * scale.coerceAtLeast(0.5f)
         val showToolbar = config.toolbarVisible
         if (showToolbar) {
@@ -418,7 +437,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             stripRect.setEmpty()
             rowsTop = headerBottom + dp(6f) * if (compact) 0.7f else 1f
         }
-        val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout, landscape)
+        val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout, landscape, symbolPage)
         rowH = dp(config.keyHeightDp.toFloat()) * scale
         if (compact) {
             // If the screen is so short that even the scaled layout overflows, squeeze the
@@ -1208,7 +1227,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
         val shiftOn = shiftActive
         val isFnKey = key.type == KeyType.SHIFT || key.type == KeyType.BACKSPACE ||
-            key.type == KeyType.MODE_NUM || key.type == KeyType.MODE_ABC
+            key.type == KeyType.MODE_NUM || key.type == KeyType.MODE_ABC ||
+            key.type == KeyType.MODE_SYMPAGE
         val accentFill = if (ios) {
             key.type == KeyType.ENTER && enterLabel != "ENTER"
         } else {
@@ -1424,7 +1444,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                     miscTextPaint.letterSpacing = 0f
                 }
             }
-            KeyType.MODE_NUM, KeyType.MODE_ABC -> {
+            KeyType.MODE_NUM, KeyType.MODE_ABC, KeyType.MODE_SYMPAGE -> {
                 keyTextPaint.textSize = sp((if (ios) 15.5f else 12.5f) * textScale())
                 keyTextPaint.typeface = if (ios) LumenType.regular else LumenType.bold
                 keyTextPaint.color = fg.withAlphaF(entryAlpha)
@@ -2013,27 +2033,34 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
-                handleDown(event.x, event.y, now)
+                handleDown(event.x, event.y, now, activePointerId)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second thumb must be able to type at the same time as the first.
+                val i = event.actionIndex
+                handleDown(event.getX(i), event.getY(i), now, event.getPointerId(i))
             }
             MotionEvent.ACTION_MOVE -> {
-                val index = event.findPointerIndex(activePointerId)
-                if (index >= 0) handleMove(event.getX(index), event.getY(index), now)
+                for (i in 0 until event.pointerCount) {
+                    handleMove(event.getX(i), event.getY(i), now, event.getPointerId(i))
+                }
             }
-            MotionEvent.ACTION_UP -> {
-                val index = event.findPointerIndex(activePointerId)
-                if (index >= 0) handleUp(event.getX(index), event.getY(index), now) else cancelTouch(now)
-                activePointerId = -1
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val i = event.actionIndex.coerceAtMost(event.pointerCount - 1)
+                val id = event.getPointerId(i)
+                handleUp(event.getX(i), event.getY(i), now, id)
+                pointerPresses.remove(id)
+                if (activePointerId == id) activePointerId = -1
             }
             MotionEvent.ACTION_CANCEL -> {
                 cancelTouch(now)
                 activePointerId = -1
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> Unit
         }
         return true
     }
 
-    private fun handleDown(x: Float, y: Float, now: Long) {
+    private fun handleDown(x: Float, y: Float, now: Long, pointerId: Int = -1) {
         lastInteraction = now
         trailPoints.clear()
         addTrailPoint(x, y, now)
@@ -2057,7 +2084,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             val barKey = barKeys.firstOrNull { it.rect.contains(x, y) }
             if (barKey != null) {
-                pressKey(barKey, x, y, now)
+                pressKey(barKey, x, y, now, pointerId)
                 return
             }
             when (currentPanel) {
@@ -2106,32 +2133,48 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         }
 
         val lk = findKeyAt(x, y) ?: return
-        pressKey(lk, x, y, now)
+        pressKey(lk, x, y, now, pointerId)
     }
 
-    private fun pressKey(lk: LaidKey, x: Float, y: Float, now: Long) {
+    /**
+     * Register a key press immediately on touch-down. Fast typists lift or move their finger before
+     * the up event can be delivered reliably; committing on down means no keystroke is ever lost.
+     * Space is the one exception: it is committed on release so cursor scrubbing can still cancel it.
+     */
+    private fun pressKey(lk: LaidKey, x: Float, y: Float, now: Long, pointerId: Int) {
         pressedKey = lk
+        if (pointerId >= 0) pointerPresses[pointerId] = lk
         pressAnims[lk.key.id] = PressAnim(now, x, y)
         popupCandidate = null
         feedback(lk.key.type == KeyType.BACKSPACE)
         noteCharacterPress(lk.key, now)
         spawnParticles(lk.rect.centerX(), lk.rect.centerY(), now)
 
-        if (lk.key.type == KeyType.BACKSPACE) {
-            service.onBackspace()
-            removeCallbacks(repeatBackspace)
-            postDelayed(repeatBackspace, 420L)
-        }
-        if (lk.key.id == "space") {
-            spaceDownX = x
-            scrubbing = false
-            scrubOffset = 0
-            scrubStartTime = 0L
+        when {
+            lk.key.type == KeyType.BACKSPACE -> {
+                service.onBackspace()
+                removeCallbacks(repeatBackspace)
+                postDelayed(repeatBackspace, 420L)
+            }
+            lk.key.id == "space" || lk.key.id == "bar_space" -> {
+                spaceDownX = x
+                scrubbing = false
+                scrubOffset = 0
+                scrubStartTime = 0L
+            }
+            lk.key.type == KeyType.EMOJI -> {
+                togglePanel(Panel.EMOJI)
+            }
+            else -> {
+                // CHAR, ENTER, SHIFT and all MODE keys fire on down. The matching up event is now
+                // only visual clean-up, so fast overlapping taps always register.
+                service.onKey(lk.key)
+            }
         }
         invalidate()
     }
 
-    private fun handleMove(x: Float, y: Float, now: Long) {
+    private fun handleMove(x: Float, y: Float, now: Long, pointerId: Int = -1) {
         lastInteraction = now
         addTrailPoint(x, y, now)
 
@@ -2150,7 +2193,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             if (pressedKey != null) {
                 val pk = pressedKey!!
                 hitRect(pk, tmpRect)
-                if (pk.key.type != KeyType.BACKSPACE && !tmpRect.contains(x, y)) cancelPressedKey(now)
+                if (pk.key.type != KeyType.BACKSPACE && !tmpRect.contains(x, y)) cancelPressedKey(now, pointerId)
                 return
             }
             when (currentPanel) {
@@ -2189,7 +2232,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             return
         }
 
-        val pk = pressedKey ?: return
+        val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null)
+            ?: pressedKey ?: return
         if (pk.key.id == "space") {
             if (!scrubbing && abs(x - spaceDownX) > dp(9f)) {
                 scrubbing = true
@@ -2205,11 +2249,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         }
         hitRect(pk, tmpRect)
         if (!tmpRect.contains(x, y)) {
-            cancelPressedKey(now)
+            cancelPressedKey(now, pointerId)
         }
     }
 
-    private fun handleUp(x: Float, y: Float, now: Long) {
+    private fun handleUp(x: Float, y: Float, now: Long, pointerId: Int = -1) {
         lastInteraction = now
 
         val tabId = pressedTool
@@ -2243,9 +2287,9 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
         val currentPanel = panel
         if (currentPanel != null) {
-            val pk = pressedKey
+            val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null) ?: pressedKey
             if (pk != null) {
-                finishKeyUp(pk, x, y, now)
+                finishKeyUp(pk, x, y, now, pointerId)
                 return
             }
             when (currentPanel) {
@@ -2325,14 +2369,19 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             return
         }
 
-        val pk = pressedKey
+        val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null) ?: pressedKey
         if (pk != null) {
-            finishKeyUp(pk, x, y, now)
+            finishKeyUp(pk, x, y, now, pointerId)
         }
     }
 
-    private fun finishKeyUp(pk: LaidKey, x: Float, y: Float, now: Long) {
-        pressedKey = null
+    /**
+     * Release clean-up. Characters/modes already fired on touch-down, so this only finishes the
+     * space-bar gesture, stops backspace repeat, and releases the visual press state.
+     */
+    private fun finishKeyUp(pk: LaidKey, x: Float, y: Float, now: Long, pointerId: Int = -1) {
+        if (pressedKey === pk) pressedKey = null
+        if (pointerId >= 0) pointerPresses.remove(pointerId)
         removeCallbacks(repeatBackspace)
         pressAnims[pk.key.id]?.upTime = now
         if (pk.key.type == KeyType.CHAR || pk.key.type == KeyType.SPACE || pk.key.type == KeyType.ENTER) {
@@ -2340,7 +2389,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             spawnReleaseBurst(pk.rect.centerX(), pk.rect.centerY(), now)
         }
 
-        if (pk.key.id == "space") {
+        if (pk.key.id == "space" || pk.key.id == "bar_space") {
             if (scrubbing) {
                 scrubbing = false
                 service.scrubEnd()
@@ -2349,32 +2398,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 return
             }
             hitRect(pk, tmpRect)
-            val inZone = x >= tmpRect.left - dp(8f) && x <= tmpRect.right + dp(8f) &&
-                y >= tmpRect.top - dp(18f) && y <= tmpRect.bottom + dp(18f)
+            val inZone = x >= tmpRect.left - dp(12f) && x <= tmpRect.right + dp(12f) &&
+                y >= tmpRect.top - dp(24f) && y <= tmpRect.bottom + dp(24f)
             if (inZone) service.onSpace()
             invalidate()
             return
-        }
-        if (pk.key.id == "bar_space") {
-            hitRect(pk, tmpRect)
-            if (tmpRect.contains(x, y)) service.onSpace()
-            invalidate()
-            return
-        }
-        if (pk.key.type == KeyType.BACKSPACE) {
-            // Backspace already fired on touch-down, including auto-repeat.
-            invalidate()
-            return
-        }
-        if (pk.key.type == KeyType.EMOJI) {
-            hitRect(pk, tmpRect)
-            if (tmpRect.contains(x, y)) togglePanel(Panel.EMOJI)
-            invalidate()
-            return
-        }
-        hitRect(pk, tmpRect)
-        if (tmpRect.contains(x, y)) {
-            service.onKey(pk.key)
         }
         invalidate()
     }
@@ -2418,10 +2446,12 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         invalidate()
     }
 
-    private fun cancelPressedKey(now: Long) {
-        val pk = pressedKey ?: return
-        pressAnims[pk.key.id]?.upTime = now
-        pressedKey = null
+    private fun cancelPressedKey(now: Long, pointerId: Int = -1) {
+        val pk = if (pointerId >= 0) pointerPresses[pointerId] else pressedKey
+        if (pk == null && pressedKey == null) return
+        pressAnims[pk?.key?.id ?: pressedKey?.key?.id]?.upTime = now
+        if (pointerId >= 0) pointerPresses.remove(pointerId)
+        if (pk == null || pk === pressedKey) pressedKey = null
         removeCallbacks(repeatBackspace)
         invalidate()
     }
@@ -2439,6 +2469,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             scrubOffset = 0
         }
         cancelPressedKey(now)
+        pointerPresses.clear()
         invalidate()
     }
 
@@ -2455,6 +2486,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             scrubOffset = 0
         }
         pressedKey = null
+        pointerPresses.clear()
         removeCallbacks(repeatBackspace)
     }
 
@@ -2602,18 +2634,16 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         fun naturalHeightDp(
             cfg: LumenConfig,
             panelOpen: Boolean = false,
-            landscape: Boolean = false,
-            symbols: Boolean = false
+            landscape: Boolean = false
         ): Float {
             val margin = 6f + PAD_TOP + PAD_BOTTOM
             if (panelOpen) {
                 return margin + TOOLBAR_H + 6f + PANEL_TABS_H + 6f + PANEL_BAR_H + BAR_GAP + 186f
             }
-            val punctuationRow = if (cfg.iosLayout && !symbols && landscape) 1 else 0
-            val rows = when {
-                symbols -> (if (cfg.numberRow) 6 else 4) + punctuationRow
-                else -> (if (cfg.numberRow) 5 else 4) + punctuationRow
-            }
+            // Letters and every symbol slide use the same number of rows, so one height fits all
+            // and the keys always sit flush above the navigation bar.
+            val punctuationRow = if (cfg.iosLayout && landscape) 1 else 0
+            val rows = (if (cfg.numberRow) 5 else 4) + punctuationRow
             val header = if (cfg.toolbarVisible) TOOLBAR_H + 4f else 0f
             val strip = if (cfg.suggestions) STRIP_H + (if (cfg.iosLayout) 9f else 4f) else 2f
             return margin + header + strip +
@@ -2637,9 +2667,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         fun requiredHeightPx(context: Context, cfg: LumenConfig, panelOpen: Boolean = false): Int {
             val wDp = context.resources.configuration.screenWidthDp.toFloat()
             val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val letter = naturalHeightDp(cfg, panelOpen, landscape, symbols = false)
-            val symbol = naturalHeightDp(cfg, panelOpen, landscape, symbols = true)
-            val natural = maxOf(letter, symbol)
+            val natural = naturalHeightDp(cfg, panelOpen, landscape)
             val capped = min(natural, maxHeightDp(context.resources.configuration, wDp))
             return context.dpInt(capped)
         }
