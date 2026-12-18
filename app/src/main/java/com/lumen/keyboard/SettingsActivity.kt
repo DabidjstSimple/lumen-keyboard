@@ -159,6 +159,21 @@ class SettingsActivity : AppCompatActivity() {
             prefs.keyHeightDp = value
             applyConfigChange()
         })
+        feelCard.addView(divider(), matchLp(top = 6f, bottom = 6f))
+        feelCard.addView(sliderRow("Key spacing", Prefs.MIN_KEY_GAP, Prefs.MAX_KEY_GAP, prefs.keyGapDp) { value ->
+            prefs.keyGapDp = value
+            applyConfigChange()
+        })
+        feelCard.addView(divider(), matchLp(top = 6f, bottom = 6f))
+        feelCard.addView(sliderRow("Row spacing", Prefs.MIN_ROW_GAP, Prefs.MAX_ROW_GAP, prefs.rowGapDp) { value ->
+            prefs.rowGapDp = value
+            applyConfigChange()
+        })
+        feelCard.addView(divider(), matchLp(top = 6f, bottom = 6f))
+        feelCard.addView(sliderRow("Side margin", Prefs.MIN_SIDE_MARGIN, Prefs.MAX_SIDE_MARGIN, prefs.sideMarginDp) { value ->
+            prefs.sideMarginDp = value
+            applyConfigChange()
+        })
         feelCard.addView(divider(), matchLp(top = 8f, bottom = 12f))
 
         feelCard.addView(textView("ANIMATION", 10.5f, muted, LumenType.bold, 0.12f), matchLp(bottom = 7f))
@@ -193,6 +208,26 @@ class SettingsActivity : AppCompatActivity() {
         )
         content.addView(feelCard, matchLp(bottom = 2f))
 
+        // Layout
+        content.addView(sectionLabel("LAYOUT"), matchLp(top = 22f, bottom = 8f))
+        val layoutCard = card()
+        layoutCard.addView(switchRow("iOS layout", "Emoji key in the bottom row, no top bar, iPhone key order", prefs.iosLayout) {
+            prefs.iosLayout = it
+            applyConfigChange()
+        })
+        layoutCard.addView(divider())
+        layoutCard.addView(switchRow("Show top bar", "Bring back the Lumen toolbar above the keys", prefs.toolbarVisible) {
+            prefs.toolbarVisible = it
+            applyConfigChange()
+        })
+        layoutCard.addView(
+            textView("With the top bar off, the emoji key opens the panel tabs for Emoji, Clips, Phrases and Studio.", 11.3f, muted, LumenType.regular).apply {
+                setLineSpacing(dp(2f), 1f)
+            },
+            matchLp(top = 8f)
+        )
+        content.addView(layoutCard, matchLp(bottom = 2f))
+
         // Typing behaviour
         content.addView(sectionLabel("TYPING"), matchLp(top = 22f, bottom = 8f))
         val typingCard = card()
@@ -201,11 +236,28 @@ class SettingsActivity : AppCompatActivity() {
             applyConfigChange()
         })
         typingCard.addView(divider())
-        typingCard.addView(switchRow("Key sounds", "Play the system click on keypress", prefs.sound) {
+        typingCard.addView(switchRow("Key sounds", "Play a click on every keypress", prefs.sound) {
             prefs.sound = it
             applyConfigChange()
         })
         typingCard.addView(divider())
+        typingCard.addView(textView("SOUND STYLE", 10.5f, muted, LumenType.bold, 0.12f), matchLp(bottom = 7f))
+        val soundSeg = SegmentedView(this).apply {
+            configure(listOf("System", "iOS click"), prefs.soundStyle, config.theme.accent, config.theme.accent2)
+            onSelect = { index ->
+                prefs.soundStyle = index
+                applyConfigChange()
+            }
+        }
+        accentSegments.add(soundSeg)
+        typingCard.addView(soundSeg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(44f)))
+        typingCard.addView(
+            textView("iOS click uses a short synthesized \"tock\" bundled with the app, so it sounds the same on every phone.", 11.3f, muted, LumenType.regular).apply {
+                setLineSpacing(dp(2f), 1f)
+            },
+            matchLp(top = 6f)
+        )
+        typingCard.addView(divider(), matchLp(top = 10f))
         typingCard.addView(switchRow("Key popups", "Magnified preview above the pressed key", prefs.popups) {
             prefs.popups = it
             applyConfigChange()
@@ -296,7 +348,7 @@ class SettingsActivity : AppCompatActivity() {
         // About
         content.addView(sectionLabel("ABOUT"), matchLp(top = 22f, bottom = 8f))
         val aboutCard = card()
-        aboutCard.addView(textView("Lumen Keyboard  ·  v1.0.0", 15f, Color.WHITE, LumenType.bold))
+        aboutCard.addView(textView("Lumen Keyboard  ·  v1.1.0", 15f, Color.WHITE, LumenType.bold))
         aboutCard.addView(
             textView("A local-first keyboard. No internet permission, no analytics, no account. Your typing, clips and phrases stay on this device.", 12f, muted, LumenType.regular).apply {
                 setLineSpacing(dp(2f), 1f)

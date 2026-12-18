@@ -2,13 +2,13 @@
 
 A fluid, local-first Android keyboard with an iOS-clean keycap mode, living aurora light, springy key physics, and a Theme Studio that makes every detail yours.
 
-**Package:** `com.lumen.keyboard` · **Version:** 1.0.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
+**Package:** `com.lumen.keyboard` · **Version:** 1.1.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
 
 [![Lumen Keyboard desktop preview](preview/screenshots/showcase-desktop.png)](preview/screenshots/showcase-desktop.png)
 
 > **Try the interactive preview:** open [`preview/index.html`](preview/index.html) in any modern browser. It is a single self-contained file with no network requests.
 >
-> **Install the APK:** [`dist/lumen-keyboard-v1.0.0-debug.apk`](dist/lumen-keyboard-v1.0.0-debug.apk) (3.3 MB, debug-signed).
+> **Install the APK:** [`dist/lumen-keyboard-v1.1.0-debug.apk`](dist/lumen-keyboard-v1.1.0-debug.apk) (4.1 MB, debug-signed).
 
 ---
 
@@ -197,5 +197,5 @@ The app includes shortcuts to the system input method settings and the keyboard 
 Published at **https://github.com/DabidjstSimple/lumen-keyboard**.
 
 - Source, preview and screenshots live in the repository.
-- The debug APK is attached both in [`dist/`](dist/) and to the [v1.0.0 release](https://github.com/DabidjstSimple/lumen-keyboard/releases/tag/v1.0.0).
+- The debug APK is attached both in [`dist/`](dist/) and to the [v1.1.0 release](https://github.com/DabidjstSimple/lumen-keyboard/releases/tag/v1.1.0).
 - Use GitHub's **Code → Download ZIP** for a source snapshot.

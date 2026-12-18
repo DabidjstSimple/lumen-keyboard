@@ -187,13 +187,20 @@ data class LumenConfig(
     val theme: LumenTheme,
     val keyRadiusDp: Int,
     val keyHeightDp: Int,
+    val keyGapDp: Int,
+    val rowGapDp: Int,
+    val sideMarginDp: Int,
     val animation: Int,
     val oneHand: Int,
     val haptics: Boolean,
     val sound: Boolean,
+    /** 0 = Android system click, 1 = bundled iOS-style key click. */
+    val soundStyle: Int,
     val popups: Boolean,
     val numberRow: Boolean,
     val suggestions: Boolean,
+    val toolbarVisible: Boolean,
+    val iosLayout: Boolean,
     val doubleSpacePeriod: Boolean,
     val autoCaps: Boolean,
     val incognito: Boolean,
@@ -222,6 +229,21 @@ class Prefs(context: Context) {
         get() = sp.getInt("key_height", 48).coerceIn(MIN_KEY_HEIGHT, MAX_KEY_HEIGHT)
         set(value) = sp.edit().putInt("key_height", value.coerceIn(MIN_KEY_HEIGHT, MAX_KEY_HEIGHT)).apply()
 
+    /** Horizontal gap between keys. */
+    var keyGapDp: Int
+        get() = sp.getInt("key_gap", 6).coerceIn(MIN_KEY_GAP, MAX_KEY_GAP)
+        set(value) = sp.edit().putInt("key_gap", value.coerceIn(MIN_KEY_GAP, MAX_KEY_GAP)).apply()
+
+    /** Vertical gap between rows. */
+    var rowGapDp: Int
+        get() = sp.getInt("row_gap", 10).coerceIn(MIN_ROW_GAP, MAX_ROW_GAP)
+        set(value) = sp.edit().putInt("row_gap", value.coerceIn(MIN_ROW_GAP, MAX_ROW_GAP)).apply()
+
+    /** Left/right margin of the key grid. */
+    var sideMarginDp: Int
+        get() = sp.getInt("side_margin", 3).coerceIn(MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)
+        set(value) = sp.edit().putInt("side_margin", value.coerceIn(MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)).apply()
+
     /** 0 = off, 1 = subtle, 2 = fluid, 3 = wild. */
     var animation: Int
         get() = sp.getInt("animation", 2).coerceIn(0, 3)
@@ -237,8 +259,13 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean("haptics", value).apply()
 
     var sound: Boolean
-        get() = sp.getBoolean("sound", false)
+        get() = sp.getBoolean("sound", true)
         set(value) = sp.edit().putBoolean("sound", value).apply()
+
+    /** 0 = system click, 1 = iOS key click. */
+    var soundStyle: Int
+        get() = sp.getInt("sound_style", 1).coerceIn(0, 1)
+        set(value) = sp.edit().putInt("sound_style", value.coerceIn(0, 1)).apply()
 
     var popups: Boolean
         get() = sp.getBoolean("popups", true)
@@ -251,6 +278,16 @@ class Prefs(context: Context) {
     var suggestions: Boolean
         get() = sp.getBoolean("suggestions", true)
         set(value) = sp.edit().putBoolean("suggestions", value).apply()
+
+    /** Legacy Lumen toolbar above the keys. Off by default: iOS layout puts panels behind the emoji key. */
+    var toolbarVisible: Boolean
+        get() = sp.getBoolean("toolbar_visible", false)
+        set(value) = sp.edit().putBoolean("toolbar_visible", value).apply()
+
+    /** iOS key arrangement: emoji key in the bottom row, no top bar, tighter spacing. */
+    var iosLayout: Boolean
+        get() = sp.getBoolean("ios_layout", true)
+        set(value) = sp.edit().putBoolean("ios_layout", value).apply()
 
     var doubleSpacePeriod: Boolean
         get() = sp.getBoolean("double_space_period", true)
@@ -300,13 +337,19 @@ class Prefs(context: Context) {
             theme = base.withAccent(accentOverride),
             keyRadiusDp = keyRadiusDp,
             keyHeightDp = keyHeightDp,
+            keyGapDp = keyGapDp,
+            rowGapDp = rowGapDp,
+            sideMarginDp = sideMarginDp,
             animation = animation,
             oneHand = oneHand,
             haptics = haptics,
             sound = sound,
+            soundStyle = soundStyle,
             popups = popups,
             numberRow = numberRow,
             suggestions = suggestions,
+            toolbarVisible = toolbarVisible,
+            iosLayout = iosLayout,
             doubleSpacePeriod = doubleSpacePeriod,
             autoCaps = autoCaps,
             incognito = incognito,
@@ -322,8 +365,14 @@ class Prefs(context: Context) {
         const val FILE = "lumen_prefs"
         const val MIN_RADIUS = 6
         const val MAX_RADIUS = 26
-        const val MIN_KEY_HEIGHT = 44
-        const val MAX_KEY_HEIGHT = 56
+        const val MIN_KEY_HEIGHT = 40
+        const val MAX_KEY_HEIGHT = 64
+        const val MIN_KEY_GAP = 0
+        const val MAX_KEY_GAP = 14
+        const val MIN_ROW_GAP = 2
+        const val MAX_ROW_GAP = 18
+        const val MIN_SIDE_MARGIN = 0
+        const val MAX_SIDE_MARGIN = 24
         const val MAX_PHRASES = 8
         val DEFAULT_PHRASES = listOf(
             "On my way! 🚗",

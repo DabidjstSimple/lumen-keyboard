@@ -8,6 +8,7 @@ enum class KeyType {
     BACKSPACE,
     MODE_NUM,
     MODE_ABC,
+    EMOJI,
     SPACE,
     ENTER,
     SPACER
@@ -72,6 +73,16 @@ object Layouts {
         )
     )
 
+    /** iPhone arrangement: ?123, emoji, space, return. */
+    private val iosLetterRow4: KeyRow = KeyRow(
+        listOf(
+            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.32f),
+            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.0f),
+            Key("space", "space", KeyType.SPACE, weight = 4.3f),
+            Key("enter", "ENTER", KeyType.ENTER, weight = 1.7f)
+        )
+    )
+
     private val symbolRow1: KeyRow = KeyRow(
         "1234567890".map { d -> char("sym_$d", d.toString(), d.toString()) }
     )
@@ -106,14 +117,25 @@ object Layouts {
         )
     )
 
-    fun rows(symbols: Boolean, numberRowEnabled: Boolean): List<KeyRow> {
+    /** iPhone symbol layer: ABC, emoji, space, ., backspace. */
+    private val iosSymbolRow4: KeyRow = KeyRow(
+        listOf(
+            Key("mode_abc", "ABC", KeyType.MODE_ABC, weight = 1.32f),
+            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.0f),
+            Key("space", "space", KeyType.SPACE, weight = 3.4f),
+            char("period", ".", ".", 1.0f),
+            Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.5f)
+        )
+    )
+
+    fun rows(symbols: Boolean, numberRowEnabled: Boolean, iosLayout: Boolean = true): List<KeyRow> {
         if (symbols) {
             return buildList {
                 add(symbolRow1)
                 add(symbolRow2)
                 add(symbolRow3)
                 if (numberRowEnabled) add(symbolExtraRow)
-                add(symbolRow4)
+                add(if (iosLayout) iosSymbolRow4 else symbolRow4)
             }
         }
         return buildList {
@@ -121,7 +143,7 @@ object Layouts {
             add(letterRow1)
             add(letterRow2)
             add(letterRow3)
-            add(letterRow4)
+            add(if (iosLayout) iosLetterRow4 else letterRow4)
         }
     }
 

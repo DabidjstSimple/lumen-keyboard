@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.view.WindowInsets
+import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -23,7 +26,11 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     private var rootView: FrameLayout? = null
     private var keyboardView: KeyboardView? = null
+    private var insetsTop = 0
+    private var insetsBottom = 0
     private var clipboardManager: ClipboardManager? = null
+    private var audioManager: AudioManager? = null
+    private var soundPlayer: KeySoundPlayer? = null
 
     var shiftState: ShiftState = ShiftState.OFF
         private set
@@ -47,6 +54,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         clipStore = ClipboardStore(this)
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(this)
+        audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
     }
 
     override fun onCreateInputView(): View {
@@ -54,10 +62,35 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         root.setBackgroundColor(Color.TRANSPARENT)
         val view = KeyboardView(this, this)
         keyboardView = view
-        val target = KeyboardView.requiredHeightPx(this, prefs.config())
-        root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, target))
+        root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        // The IME window reports its own insets: the status-bar cutout at the top and the
+        // gesture bar / navigation buttons at the bottom, which the keyboard must not cover.
+        root.setOnApplyWindowInsetsListener { _, windowInsets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = windowInsets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                updateInsets(bars.top, bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                updateInsets(windowInsets.systemWindowInsetTop, windowInsets.systemWindowInsetBottom)
+            }
+            view.onInsetsChanged(insetsTop, insetsBottom)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsets.CONSUMED
+            } else {
+                windowInsets
+            }
+        }
         rootView = root
         return root
+    }
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private fun updateInsets(top: Int, bottom: Int) {
+        insetsTop = top
+        insetsBottom = bottom
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -66,16 +99,29 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         lastSpaceTap = 0L
         shiftState = ShiftState.OFF
         keyboardView?.reloadConfig(resetMode = true)
+        keyboardView?.onInsetsChanged(insetsTop, insetsBottom)
         applyKeyboardHeight()
         keyboardView?.setEnterLabel(Layouts.enterLabel(info))
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
+        requestInsets()
         applyKeyboardHeight()
         keyboardView?.onShown()
+    }
+
+    private fun requestInsets() {
+        val root = rootView ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.requestApplyInsets()
+        } else {
+            @Suppress("DEPRECATION")
+            root.requestFitSystemWindows()
+        }
     }
 
     override fun onWindowHidden() {
@@ -92,6 +138,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        requestInsets()
         applyKeyboardHeight()
         keyboardView?.reloadConfig(resetMode = false)
     }
@@ -100,13 +147,19 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     override fun onDestroy() {
         clipboardManager?.removePrimaryClipChangedListener(this)
+        soundPlayer?.release()
+        soundPlayer = null
         scrubEnd()
         super.onDestroy()
     }
 
     private fun applyKeyboardHeight() {
         val view = keyboardView ?: return
-        val target = KeyboardView.requiredHeightPx(this, prefs.config())
+        val metrics = resources.displayMetrics
+        val minUsable = (120f * metrics.density).toInt()
+        val available = (metrics.heightPixels - insetsBottom).coerceAtLeast(minUsable)
+        val natural = KeyboardView.requiredHeightPx(this, prefs.config())
+        val target = if (natural < available) natural else available
         val lp = view.layoutParams
         if (lp != null) {
             if (lp.height != target) {
@@ -117,6 +170,33 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             view.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, target)
         }
         rootView?.requestLayout()
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Feedback
+    // ---------------------------------------------------------------------------------------------
+
+    /** Called on every key-down from [KeyboardView]. */
+    fun playKeySound(delete: Boolean) {
+        if (prefs.soundStyle == 1) {
+            val player = soundPlayer ?: KeySoundPlayer(this).also { soundPlayer = it }
+            player.play(delete)
+        } else {
+            audioManager?.playSoundEffect(
+                if (delete) AudioManager.FX_KEYPRESS_DELETE else AudioManager.FX_KEY_CLICK,
+                0.5f
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Editor text helpers
+    // ---------------------------------------------------------------------------------------------
+
+    /** One IPC read of the text before the cursor, reused by caps and suggestions. */
+    private fun fetchBefore(maxChars: Int): String {
+        val ic = currentInputConnection ?: return ""
+        return ic.getTextBeforeCursor(maxChars, 0)?.toString() ?: ""
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -138,13 +218,12 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         keyboardView?.invalidate()
     }
 
-    private fun updateAutoCaps() {
+    private fun updateAutoCapsFrom(before: String) {
         if (!prefs.autoCaps) {
             if (shiftState == ShiftState.AUTO) shiftState = ShiftState.OFF
             return
         }
         if (shiftState == ShiftState.LOCKED || shiftState == ShiftState.ONCE) return
-        val before = currentInputConnection?.getTextBeforeCursor(256, 0)?.toString() ?: ""
         shiftState = if (shouldAutoCap(before)) ShiftState.AUTO else ShiftState.OFF
     }
 
@@ -168,7 +247,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             KeyType.ENTER -> onEnter()
             KeyType.MODE_NUM -> keyboardView?.showSymbols(true)
             KeyType.MODE_ABC -> keyboardView?.showLetters()
-            KeyType.SPACER -> Unit
+            KeyType.EMOJI, KeyType.SPACER -> Unit
         }
     }
 
@@ -181,39 +260,39 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         }
         ic.commitText(text, 1)
         lastKeyWasSpace = false
-        if (shiftState != ShiftState.LOCKED) {
-            shiftState = ShiftState.OFF
-            updateAutoCaps()
-        }
-        refreshSuggestions()
+        val wasLocked = shiftState == ShiftState.LOCKED
+        if (!wasLocked) shiftState = ShiftState.OFF
+        val before = fetchBefore(256)
+        if (!wasLocked) updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     fun onSpace() {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
+        val before = fetchBefore(96)
 
         // Double-tap space inserts a period and a space, then re-arms auto caps.
-        if (prefs.doubleSpacePeriod && lastKeyWasSpace && now - lastSpaceTap < 470L) {
-            val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-            if (before.endsWith(" ")) {
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(". ", 1)
-                lastKeyWasSpace = false
-                lastSpaceTap = 0L
-                shiftState = ShiftState.OFF
-                updateAutoCaps()
-                refreshSuggestions()
-                return
-            }
+        if (prefs.doubleSpacePeriod && lastKeyWasSpace && now - lastSpaceTap < 470L && before.endsWith(" ")) {
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+            lastKeyWasSpace = false
+            lastSpaceTap = 0L
+            shiftState = ShiftState.OFF
+            val after = fetchBefore(256)
+            updateAutoCapsFrom(after)
+            refreshSuggestionsFrom(after)
+            return
         }
 
-        learnWordBeforeCursor()
+        learnWordFrom(before)
         ic.commitText(" ", 1)
         lastKeyWasSpace = true
         lastSpaceTap = now
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val after = fetchBefore(256)
+        updateAutoCapsFrom(after)
+        refreshSuggestionsFrom(after)
     }
 
     fun onBackspace() {
@@ -224,8 +303,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         }
         lastKeyWasSpace = false
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     private fun onEnter() {
@@ -249,14 +329,14 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         }
         lastKeyWasSpace = false
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
-    private fun learnWordBeforeCursor() {
+    private fun learnWordFrom(before: String) {
         if (prefs.incognito) return
-        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: return
-        val match = Regex("([A-Za-z']{3,})$").find(before) ?: return
+        val match = WORD_TAIL.find(before) ?: return
         prefs.addUserWord(match.groupValues[1])
     }
 
@@ -265,13 +345,16 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     // ---------------------------------------------------------------------------------------------
 
     fun refreshSuggestions() {
+        refreshSuggestionsFrom(fetchBefore(96))
+    }
+
+    private fun refreshSuggestionsFrom(before: String) {
         if (!prefs.suggestions) {
             suggestions = emptyList()
             keyboardView?.onSuggestionsChanged()
             return
         }
-        val before = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString() ?: ""
-        val context = SuggestionEngine.context(before)
+        val context = SuggestionEngine.context(before.takeLast(96))
         val userWords = if (prefs.incognito) emptyList() else prefs.userWords()
         suggestions = SuggestionEngine.suggest(
             prefixRaw = context.prefix,
@@ -285,7 +368,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     fun applySuggestion(index: Int) {
         val word = suggestions.getOrNull(index) ?: return
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: ""
+        val before = fetchBefore(96)
         val context = SuggestionEngine.context(before)
         if (context.prefix.isNotEmpty()) {
             ic.deleteSurroundingText(context.prefix.length, 0)
@@ -296,8 +379,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         lastKeyWasSpace = true
         lastSpaceTap = SystemClock.uptimeMillis()
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val after = fetchBefore(256)
+        updateAutoCapsFrom(after)
+        refreshSuggestionsFrom(after)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -315,8 +399,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         ic.commitText(text, 1)
         lastKeyWasSpace = false
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     fun commitPhrase(phrase: String) {
@@ -325,8 +410,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         ic.commitText(out, 1)
         lastKeyWasSpace = false
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     fun toggleClipPin(clip: Clip) {
@@ -392,8 +478,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         scrubIc?.endBatchEdit()
         scrubIc = null
         lastKeyWasSpace = false
-        updateAutoCaps()
-        refreshSuggestions()
+        val before = fetchBefore(256)
+        updateAutoCapsFrom(before)
+        refreshSuggestionsFrom(before)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -406,4 +493,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         }
         startActivity(intent)
     }
+
+    companion object {
+        private val WORD_TAIL = Regex("([A-Za-z']{3,})$")
+    }
+
 }
