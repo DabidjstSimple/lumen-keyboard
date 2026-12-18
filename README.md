@@ -1,14 +1,14 @@
 # Lumen Keyboard
 
-A fluid, local-first Android keyboard with an iOS-clean keycap mode, living aurora light, springy key physics, and a Theme Studio that makes every detail yours.
+A fluid, local-first Android keyboard with an iOS-clean keycap mode, real iPhone key sounds, swipe typing, per-app layouts, and a Theme Studio that makes every detail yours.
 
-**Package:** `com.lumen.keyboard` · **Version:** 1.1.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
+**Package:** `com.lumen.keyboard` · **Version:** 1.4.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
 
 [![Lumen Keyboard desktop preview](preview/screenshots/showcase-desktop.png)](preview/screenshots/showcase-desktop.png)
 
 > **Try the interactive preview:** open [`preview/index.html`](preview/index.html) in any modern browser. It is a single self-contained file with no network requests.
 >
-> **Install the APK:** [`dist/lumen-keyboard-v1.1.0-debug.apk`](dist/lumen-keyboard-v1.1.0-debug.apk) (4.1 MB, debug-signed).
+> **Install the APK:** [`dist/lumen-keyboard-v1.4.0-debug.apk`](dist/lumen-keyboard-v1.4.0-debug.apk) (4.1 MB, debug-signed).
 
 ---
 
@@ -17,9 +17,12 @@ A fluid, local-first Android keyboard with an iOS-clean keycap mode, living auro
 | Feature | What it does |
 | --- | --- |
 | **iOS Keycap Mode** | **iOS Light** and **iOS Dark** themes with white/grey keycaps, darker function keys, lowercase keycaps when Shift is off, a clean predictive bar with hairline dividers, a blank spacebar and a keycap magnifier popup. |
-| **Aurora Flow** | A live aurora background and a toolbar chip that react to your typing speed (WPM). |
+| **Quiet iOS feel** | A clean, static backdrop and restrained iOS-style press feedback — no sparks, shockwaves or bouncy entrances. |
 | **Flow Pad** | Swipe across the spacebar to scrub the cursor character by character, with a floating offset pill. |
-| **Glide Trail** | A comet ribbon touch trail, expanding shockwave rings, release sparks, ripple feedback, key popups and spring-back key physics drawn on a single hardware-accelerated canvas. |
+| **Swipe typing** | Slide across letter keys to type a whole word, resolved on-device against your learned words and a common-word list. A thin trail follows your finger; toggle it in Theme Studio. |
+| **Accent variants** | Long-press a letter to fan out its accented forms (é, ñ, ü …) and slide to pick one. |
+| **Per-app layouts** | Quietly adapts to the field: @/.com on email, domain keys on URLs, brace keys for code, a big Send key in chat, and a minimal private layout for passwords — with a visible CHAT/MAIL/CODE/PRIVATE chip. |
+| **iPhone key sounds** | Real iPhone keyboard recordings: a bright tick for letters, a deeper thock for space, and a softer click for function keys. |
 | **Clip Vault** | Local clipboard history with pin, paste and delete. Pinned clips stay on top; captures pause in Incognito. |
 | **Phrase Deck** | Quick-reply shortcuts stored on-device and editable in Theme Studio (up to 8). |
 | **Theme Studio** | Eight themes (including iOS Light & Dark), accent glow, key radius, key height, animation energy and one-handed layout — every change applies instantly to a live keyboard preview. |
@@ -33,9 +36,9 @@ A fluid, local-first Android keyboard with an iOS-clean keycap mode, living auro
 | Accent glow | Theme default + 7 colors, blended into a two-tone gradient |
 | Corner radius | 6–26 dp (clamped to half the key height). Picking an iOS theme snaps to 9 dp; leaving iOS restores 16 dp unless you changed it. |
 | Key height | 44–56 dp |
-| Animation | Off, Subtle, Fluid, Wild (comet trail, shockwaves, release sparks, ripples, key popups, staggered entrances, panel stagger, theme wash) |
+| Animation | Off, Quick, iOS, Smooth (restrained iOS-style fade and press; no sparks or confetti) |
 | One-handed | Center, Left, Right (toolbar button cycles through them) |
-| Behavior toggles | Haptic feedback, key sounds, key popups, number row, suggestions, double-space period, auto-capitalize, Incognito |
+| Behavior toggles | Haptic feedback, key sounds, key popups, number row, suggestions, double-space period, swipe typing, auto-capitalize, Incognito |
 
 ### Typing behavior
 
@@ -127,7 +130,7 @@ export JAVA_HOME=$(dirname $(dirname $(readlink -f $(command -v java))))
 ## Install and enable
 
 ```bash
-adb install -r dist/lumen-keyboard-v1.3.0-debug.apk
+adb install -r dist/lumen-keyboard-v1.4.0-debug.apk
 ```
 
 1. Open **Lumen Keyboard** from the app drawer.
@@ -173,7 +176,7 @@ The app includes shortcuts to the system input method settings and the keyboard 
 
 - `./gradlew assembleDebug lintDebug` → `BUILD SUCCESSFUL`.
 - Lint: **0 errors**, 53 warnings — 29 `DrawAllocation` in `LumenWidgets.kt` companion views, 18 hardcoded-string (`SetTextI18n`) notices, 2 dependency-update notices, and 4 minor notices (obsolete mipmap qualifier, unused color, custom view constructor, `performClick` accessibility). The main `KeyboardView` canvas has no draw-allocation warnings.
-- APK metadata via `aapt`: package `com.lumen.keyboard`, versionCode 5, versionName 1.3.0, minSdk 26, targetSdk 34, launchable `MainActivity`, IME service `KeyboardService` with `BIND_INPUT_METHOD`.
+- APK metadata via `aapt`: package `com.lumen.keyboard`, versionCode 6, versionName 1.4.0, minSdk 26, targetSdk 34, launchable `MainActivity`, IME service `KeyboardService` with `BIND_INPUT_METHOD`.
 - APK signature via `apksigner`: v2 scheme verified (debug keystore).
 - Interactive preview: 119/119 automated checks, 0 errors.
 

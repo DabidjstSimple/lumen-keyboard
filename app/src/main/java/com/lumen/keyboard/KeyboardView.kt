@@ -66,6 +66,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private var theme: LumenTheme = config.theme
 
     private var enterLabel: String = "ENTER"
+    private var appProfile: AppProfile = AppProfile.GENERAL
     private var symbols: Boolean = false
     /** 0 = numbers + common symbols, 1 = the second slide of extra symbols. */
     private var symbolPage: Int = 0
@@ -105,6 +106,14 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private val tmpRect = RectF()
     private val tmpRect2 = RectF()
 
+    // Swipe typing: letters crossed in one continuous drag, committed as a word on release.
+    private var swipePointerId = -1
+    private val swipeLetters = StringBuilder()
+    private var swipeStartX = 0f
+    private var swipeStartY = 0f
+    private var swiping = false
+    private var lastSwipeKeyId = ""
+
     // Interaction state
     private var activePointerId = -1
     /** Per-pointer key tracking so two thumbs typing at once never drop a keypress. */
@@ -124,6 +133,14 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private var scrubOffset = 0
     private var scrubStartTime = 0L
     private var popupCandidate: LaidKey? = null
+    // Long-press accented variants (iOS-style fan)
+    private var variantActive = false
+    private var variantLk: LaidKey? = null
+    private var variantChars: String = ""
+    private var variantSelected = 0
+    private var variantBaseIndex = 0
+    private var variantStartTime = 0L
+    private val variantRect = RectF()
     private val pressAnims = HashMap<String, PressAnim>()
     private val trailPoints = ArrayDeque<TrailPoint>()
     private val particles = mutableListOf<Particle>()
@@ -287,6 +304,15 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         }
     }
 
+    /** Called when a new input field/app takes focus. Adapts the strip and hides the clipboard
+     *  strip for passwords. The profile chip is drawn in the strip so the change is visible. */
+    fun onAppProfile(profile: AppProfile) {
+        val changed = appProfile != profile
+        appProfile = profile
+        if (changed) recompute()
+        invalidate()
+    }
+
     fun showSymbols(show: Boolean) {
         measuredHeight = 0
         val targetSymbols = show
@@ -427,7 +453,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             toolbarRect.setEmpty()
         }
         val headerBottom = if (showToolbar) toolbarRect.bottom else top
-        stripVisible = panel == null && config.suggestions
+        stripVisible = panel == null && config.suggestions && !appProfile.hideSuggestions
         if (stripVisible) {
             val stripH = dp(STRIP_H) * if (compact) 0.72f else 1f
             val stripTop = headerBottom + (if (showToolbar) dp(4f) else 0f)
@@ -475,11 +501,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             flowChipRect.setEmpty()
         }
 
-        // Suggestions
+        // Suggestions (reserve a slot at the right for the per-app profile chip)
         suggestionRects.clear()
         if (stripVisible) {
             val gap = if (theme.isIos) dp(0f) else dp(6f)
-            val pillW = (stripRect.width() - gap * 2f) / 3f
+            val chipReserve = if (appProfile.indicator.isEmpty()) 0f else dp(64f)
+            val avail = stripRect.width() - chipReserve
+            val pillW = (avail - gap * 2f) / 3f
             for (i in 0..2) {
                 val left = stripRect.left + i * (pillW + gap)
                 suggestionRects.add(RectF(left, stripRect.top, left + pillW, stripRect.bottom))
@@ -801,6 +829,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             popupCandidate = null
             for (lk in laidKeys) drawKey(canvas, lk, now, animBase, allowPopup = true)
             drawPopup(canvas, now)
+            drawVariantFan(canvas, now)
         } else {
             if (!config.toolbarVisible) drawPanelTabs(canvas, now)
             drawPanel(canvas, now, animBase)
@@ -910,7 +939,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             bgCacheCanvas = Canvas(cache)
             bgCacheTime = 0L
         }
-        val refreshMs = if (config.animation == 0) 500L else 80L
+        val refreshMs = 60_000L // static wash: only redraws when config/size changes
         if (now - bgCacheTime >= refreshMs) {
             bgCacheTime = now
             val c = bgCacheCanvas
@@ -934,10 +963,12 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun drawBlobs(canvas: Canvas, now: Long, w: Float, h: Float) {
-        val t = now / 1000f
+        // Static wash, like the iOS keyboard's fixed blurred backdrop. No per-frame drift,
+        // no typing-energy pulsing — the background never animates.
+        val t = 0f
         val level = config.animation
-        val energy = if (level == 0) 0.45f else 0.62f + flow * 0.55f + level * 0.05f
-        val speed = 0.05f + flow * 0.11f + level * 0.008f
+        val energy = if (level == 0) 0.45f else 0.72f
+        val speed = 0f
 
         val x1 = w * (0.22f + 0.18f * sin(t * speed * 1.6f + 0.3f))
         val y1 = h * (0.24f + 0.18f * cos(t * speed * 1.25f + 0.8f))
@@ -952,7 +983,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             theme.isLight -> 0.42f
             else -> 0.55f
         }
-        val flowBoost = 0.55f + flow * 0.7f
+        val flowBoost = 0.9f
         blobPaint1.alpha = (255f * base * energy * flowBoost * 0.52f).toInt().coerceIn(0, 255)
         blobPaint2.alpha = (255f * base * energy * flowBoost * 0.46f).toInt().coerceIn(0, 255)
         blobPaint3.alpha = (255f * base * energy * flowBoost * 0.36f).toInt().coerceIn(0, 255)
@@ -1133,12 +1164,17 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun drawSuggestions(canvas: Canvas, now: Long) {
-        val suggestions = service.suggestions
-        if (suggestions.isEmpty()) return
+        val suggestions = service.stripItems()
+        val quickCount = service.quickKeys.size
         val ios = theme.isIos
+        if (suggestions.isEmpty()) {
+            drawProfileChip(canvas, now)
+            return
+        }
         for (i in 0 until min(3, suggestionRects.size)) {
             val rect = suggestionRects[i]
             val text = suggestions.getOrNull(i) ?: continue
+            val isQuick = i < quickCount
             val appear = if (config.animation == 0) 1f else easeOutCubic(clamp01((now - suggestionsTime - i * 45L) / 230f))
             if (appear <= 0f) continue
             val flash = if (suggestionFlashIndex == i) {
@@ -1162,7 +1198,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 miscTextPaint.textSize = sp(14.5f)
                 miscTextPaint.typeface = LumenType.regular
                 miscTextPaint.letterSpacing = 0f
-                miscTextPaint.color = (if (flash > 0.35f) theme.accent else theme.keyText)
+                miscTextPaint.color = (if (isQuick) theme.accent else if (flash > 0.35f) theme.accent else theme.keyText)
                     .withAlphaF(appear * (if (pressed) 0.55f else 1f))
             } else {
                 miscFillPaint.color = theme.panel.withAlphaF((0.74f + 0.12f * flash + if (pressed) 0.1f else 0f) * appear)
@@ -1179,11 +1215,32 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 miscTextPaint.textSize = sp(13.2f)
                 miscTextPaint.typeface = LumenType.medium
                 miscTextPaint.letterSpacing = 0f
-                miscTextPaint.color = (if (flash > 0.45f) theme.accent.onColor() else theme.keyText.withAlpha(235)).withAlphaF(appear)
+                miscTextPaint.color = (if (isQuick) theme.accent2 else if (flash > 0.45f) theme.accent.onColor() else theme.keyText.withAlpha(235)).withAlphaF(appear)
             }
             drawCenteredText(canvas, text, miscTextPaint, rect.centerX(), rect.centerY(), rect.width() - dp(16f))
             canvas.restore()
         }
+        drawProfileChip(canvas, now)
+    }
+
+    /** Small always-visible chip naming the adaptive mode so per-app behaviour is transparent. */
+    private fun drawProfileChip(canvas: Canvas, now: Long) {
+        val label = appProfile.indicator
+        if (label.isEmpty() || stripRect.isEmpty) return
+        val chipW = dp(58f)
+        val chipH = dp(24f)
+        val right = stripRect.right - dp(3f)
+        val rect = RectF(right - chipW, stripRect.centerY() - chipH / 2f, right, stripRect.centerY() + chipH / 2f)
+        val r = chipH / 2f
+        keyPaint.shader = null
+        keyPaint.color = theme.accent.withAlphaF(if (theme.isIos) 0.16f else 0.28f)
+        canvas.drawRoundRect(rect, r, r, keyPaint)
+        miscTextPaint.textSize = sp(10.5f)
+        miscTextPaint.typeface = LumenType.bold
+        miscTextPaint.letterSpacing = 0.08f
+        miscTextPaint.color = theme.accent
+        drawCenteredText(canvas, label, miscTextPaint, rect.centerX(), rect.centerY(), chipW - dp(8f))
+        miscTextPaint.letterSpacing = 0f
     }
 
     private fun drawKey(canvas: Canvas, lk: LaidKey, now: Long, animBase: Long, allowPopup: Boolean) {
@@ -1191,37 +1248,29 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (key.type == KeyType.SPACER) return
         val ios = theme.isIos
 
-        // Staggered entry
-        val delay = lk.row * 24L + (lk.index % 10) * 9L
-        val entryT = if (config.animation == 0) 1f else clamp01((now - animBase - delay) / 360f)
+        // iOS-style entrance: one quick, uniform fade with a tiny upward slide. No per-key
+        // stagger and no spring overshoot — the whole board settles together, as on iOS.
+        val entryT = if (config.animation == 0) 1f else clamp01((now - animBase) / 150f)
         if (entryT <= 0f) return
         val entryAlpha = easeOutCubic(entryT)
-        val entryDy = if (config.animation == 0) 0f else (1f - easeOutBack(entryT)) * dp(if (ios) 14f else 11f)
+        val entryDy = if (config.animation == 0) 0f else (1f - entryT) * dp(6f)
 
         val pa = pressAnims[key.id]
-        if (pa != null && pa.upTime > 0L && now - pa.upTime > 460L) {
+        if (pa != null && pa.upTime > 0L && now - pa.upTime > 160L) {
             pressAnims.remove(key.id)
         }
         val anim = pressAnims[key.id]
         var pressAmount = 0f
         var glow = 0f
-        var rippleOn = false
-        var rippleProgress = 0f
         if (anim != null) {
             if (anim.upTime == 0L) {
-                val hold = clamp01((now - anim.downTime) / 85f)
-                pressAmount = (if (ios) 0.06f else 0.078f) * hold
+                val hold = clamp01((now - anim.downTime) / 55f)
+                pressAmount = 0.05f * hold
                 glow = hold
-                rippleOn = true
-                rippleProgress = clamp01((now - anim.downTime) / 480f)
             } else {
-                val t = (now - anim.upTime) / 440f
-                if (t < 1f) {
-                    pressAmount = (if (ios) 0.06f else 0.078f) * springDecay(t)
-                    glow = (1f - t).pow(2) * 0.75f
-                    rippleOn = true
-                    rippleProgress = clamp01((now - anim.downTime) / 480f)
-                }
+                val t = clamp01((now - anim.upTime) / 120f)
+                pressAmount = 0.05f * (1f - easeOutCubic(t))
+                glow = 1f - easeOutCubic(t)
             }
         }
 
@@ -1340,39 +1389,6 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 else -> theme.keyBorder.withAlphaF(entryAlpha)
             }
             canvas.drawRoundRect(tmpRect, radius - dp(0.5f), radius - dp(0.5f), keyBorderPaint)
-            if (glow > 0.02f) {
-                keyGlowPaint.strokeWidth = dp(2f)
-                keyGlowPaint.color = (if (accentFill) Color.WHITE else theme.accent).withAlphaF(entryAlpha * glow * 0.28f)
-                tmpRect2.set(rect)
-                tmpRect2.inset(-dp(1.2f), -dp(1.2f))
-                canvas.drawRoundRect(tmpRect2, radius + dp(1.2f), radius + dp(1.2f), keyGlowPaint)
-            }
-        } else if (glow > 0.02f) {
-            keyBorderPaint.strokeWidth = dp(0.8f)
-            keyBorderPaint.color = theme.keyText.withAlphaF(entryAlpha * glow * 0.10f)
-            tmpRect.set(rect)
-            tmpRect.inset(dp(0.4f), dp(0.4f))
-            canvas.drawRoundRect(tmpRect, radius - dp(0.4f), radius - dp(0.4f), keyBorderPaint)
-        }
-
-        // Ripple
-        if (!ios && rippleOn && rippleProgress < 1f && config.animation > 0 && anim != null) {
-            rippleClipPath.reset()
-            rippleClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            canvas.save()
-            canvas.clipPath(rippleClipPath)
-            val eased = easeOutCubic(rippleProgress)
-            val rippleRadius = hypot(rect.width(), rect.height()) * 0.78f * eased + dp(1f)
-            val fade = (1f - rippleProgress).pow(2)
-            val rippleColor = if (accentFill) Color.WHITE else theme.accent
-            ripplePaint.style = Paint.Style.FILL
-            ripplePaint.color = rippleColor.withAlphaF(fade * 0.18f)
-            canvas.drawCircle(anim.downX, anim.downY - entryDy, rippleRadius, ripplePaint)
-            ripplePaint.style = Paint.Style.STROKE
-            ripplePaint.strokeWidth = dp(2f)
-            ripplePaint.color = rippleColor.withAlphaF(fade * 0.62f)
-            canvas.drawCircle(anim.downX, anim.downY - entryDy, rippleRadius, ripplePaint)
-            canvas.restore()
         }
 
         // Labels and icons
@@ -1489,10 +1505,35 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             KeyType.SPACER -> Unit
         }
 
-        // Popup candidate
+        // Popup candidate / long-press variants
         if (allowPopup && anim != null && anim.upTime == 0L && config.popups && config.animation > 0 && key.type == KeyType.CHAR) {
-            val hold = clamp01((now - anim.downTime) / 90f)
-            if (hold > 0.5f) popupCandidate = lk
+            val held = now - anim.downTime
+            val single = key.label.length == 1
+            val variants = if (single) Accents.variantsFor(key.label[0]) else null
+            if (variants != null && variants.length > 1) {
+                // Long press (~230 ms) promotes the magnified preview to an accent fan.
+                if (held >= 230L) {
+                    if (!variantActive || variantLk?.key?.id != key.id) {
+                        variantActive = true
+                        variantLk = lk
+                        variantChars = variants
+                        variantBaseIndex = key.label[0].let { c ->
+                            variants.indexOf(c, ignoreCase = true).coerceAtLeast(0)
+                        }
+                        variantSelected = variantBaseIndex
+                        variantStartTime = now
+                        // The base letter was already typed on touch-down; seed the fan on it.
+                        feedback(ClickKind.LETTER)
+                    }
+                    popupCandidate = null
+                } else {
+                    val hold = clamp01(held / 90f)
+                    if (hold > 0.5f) popupCandidate = lk
+                }
+            } else {
+                val hold = clamp01(held / 90f)
+                if (hold > 0.5f) popupCandidate = lk
+            }
         }
 
         canvas.restore()
@@ -1521,7 +1562,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val top = bottom - bubbleH
         if (top < dp(2f)) return
         val rect = RectF(cx - bubbleW / 2f, top, cx + bubbleW / 2f, bottom)
-        val appear = easeOutBack(clamp01((hold - 0.5f) / 0.5f))
+        val appear = easeOutCubic(clamp01((hold - 0.5f) / 0.5f))
 
         canvas.save()
         canvas.translate(cx, bottom)
@@ -1574,6 +1615,61 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         }
         drawCenteredText(canvas, text, popupTextPaint, cx, rect.centerY(), fit = false)
         canvas.restore()
+    }
+
+    /** Geometry of the accent fan: one rounded cell per variant, centred over the key. */
+    private fun variantFanRects(): List<RectF> {
+        val lk = variantLk ?: return emptyList()
+        val n = variantChars.length
+        if (n <= 1) return emptyList()
+        val cellW = dp(42f)
+        val totalW = cellW * n
+        val keyCx = lk.rect.centerX()
+        val left = keyCx - totalW / 2f
+        val top = lk.rect.top - dp(58f)
+        val bottom = lk.rect.top - dp(5f)
+        return List(n) { i -> RectF(left + i * cellW, top, left + (i + 1) * cellW, bottom) }
+    }
+
+    private fun drawVariantFan(canvas: Canvas, now: Long) {
+        if (!variantActive) return
+        val rects = variantFanRects()
+        if (rects.isEmpty()) return
+        val appear = easeOutCubic(clamp01((now - variantStartTime) / 130f))
+        val ios = theme.isIos
+        val r = dp(10f)
+
+        for (i in rects.indices) {
+            val cell = rects[i]
+            val selected = i == variantSelected
+            // Highlighted cell pops up slightly, like iOS's variant picker.
+            val raise = if (selected) dp(9f) * appear else 0f
+            val box = RectF(cell.left + dp(1f), cell.top - raise + dp(1f), cell.right - dp(1f), cell.bottom - raise)
+            tmpRect.set(box)
+
+            keyShadowPaint.color = Color.BLACK.withAlphaF((if (theme.isLight) 0.22f else 0.42f) * appear)
+            tmpRect2.set(box)
+            tmpRect2.offset(0f, dp(3f))
+            canvas.drawRoundRect(tmpRect2, r, r, keyShadowPaint)
+
+            keyPaint.shader = null
+            keyPaint.color = if (selected) {
+                if (ios) theme.accent else theme.accent.mix(theme.accent2, 0.35f)
+            } else {
+                if (ios) theme.keyTop else theme.panel
+            }
+            keyPaint.alpha = (appear * 255f).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(box, r, r, keyPaint)
+            keyPaint.alpha = 255
+
+            popupTextPaint.textSize = sp(20f * textScale())
+            popupTextPaint.typeface = if (ios) LumenType.regular else LumenType.medium
+            popupTextPaint.color = if (selected) {
+                if (ios) (if (theme.isLight) Color.WHITE else Color.WHITE) else theme.accent.onColor()
+            } else theme.keyText
+            drawCenteredText(canvas, variantChars[i].toString(), popupTextPaint, box.centerX(), box.centerY(), fit = false)
+        }
+        variantRect.set(rects.first().left, rects.first().top, rects.last().right, rects.first().bottom)
     }
 
     private fun drawPanel(canvas: Canvas, now: Long, animBase: Long) {
@@ -1640,7 +1736,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             val i = pageStart + idx
             val appear = if (config.animation == 0) 1f else clamp01((now - modeChangeTime - idx * 8L) / 220f)
             if (appear <= 0f) continue
-            val eased = easeOutBack(appear).coerceAtLeast(0f)
+            val eased = easeOutCubic(appear).coerceAtLeast(0f)
             val cx = emojiGridRect.left + (idx % cols + 0.5f) * cellW
             val cy = emojiGridRect.top + (idx / cols + 0.5f) * cellH
             canvas.save()
@@ -1788,7 +1884,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             val text = config.phrases.getOrNull(i) ?: continue
             val appear = if (config.animation == 0) 1f else clamp01((now - modeChangeTime - i * 38L) / 260f)
             if (appear <= 0f) continue
-            val eased = easeOutBack(appear).coerceAtLeast(0f)
+            val eased = easeOutCubic(appear).coerceAtLeast(0f)
             val pressed = pressedPhrase == i
             val r = dp(14f)
             canvas.save()
@@ -1887,48 +1983,30 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun drawTrail(canvas: Canvas, now: Long) {
-        if (config.animation == 0) return
+        // iOS keyboards have no decorative comet/particles. The only trail kept is a thin,
+        // clean line that appears while the finger slides across keys — that doubles as the
+        // visual feedback for swipe typing (see SwipeGesture).
         while (trailPoints.isNotEmpty() && now - trailPoints.first().time > TRAIL_MS) {
             trailPoints.removeFirst()
         }
-        if (trailPoints.isEmpty()) return
-        val level = config.animation
-
-        // Comet ribbon connecting the recent points
-        if (level >= 2 && trailPoints.size > 1) {
-            var prev: TrailPoint? = null
-            for (p in trailPoints) {
-                val prevPoint = prev
-                if (prevPoint != null) {
-                    val f = 1f - (now - p.time).toFloat() / TRAIL_MS
-                    if (f > 0f) {
-                        trailPaint.style = Paint.Style.STROKE
-                        trailPaint.strokeCap = Paint.Cap.ROUND
-                        trailPaint.strokeWidth = dp(10f) * f
-                        trailPaint.color = theme.accent2.withAlphaF(0.14f * f)
-                        canvas.drawLine(prevPoint.x, prevPoint.y, p.x, p.y, trailPaint)
-                        trailPaint.strokeWidth = dp(3.4f) * f
-                        trailPaint.color = Color.WHITE.withAlphaF(0.5f * f)
-                        canvas.drawLine(prevPoint.x, prevPoint.y, p.x, p.y, trailPaint)
-                        trailPaint.style = Paint.Style.FILL
-                    }
-                }
-                prev = p
-            }
-        }
-
+        if (trailPoints.size < 2) return
+        trailPaint.style = Paint.Style.STROKE
+        trailPaint.strokeCap = Paint.Cap.ROUND
+        trailPaint.strokeJoin = Paint.Join.ROUND
+        var prev: TrailPoint? = null
         for (p in trailPoints) {
-            val f = 1f - (now - p.time).toFloat() / TRAIL_MS
-            if (f <= 0f) continue
-            if (level >= 2) {
-                trailPaint.color = theme.accent.withAlphaF(0.10f * f)
-                canvas.drawCircle(p.x, p.y, dp(22f) * f, trailPaint)
+            val prevPoint = prev
+            if (prevPoint != null) {
+                val f = 1f - (now - p.time).toFloat() / TRAIL_MS
+                if (f > 0f) {
+                    trailPaint.strokeWidth = dp(3.4f)
+                    trailPaint.color = theme.accent.withAlphaF(0.34f * f)
+                    canvas.drawLine(prevPoint.x, prevPoint.y, p.x, p.y, trailPaint)
+                }
             }
-            trailPaint.color = theme.accent2.withAlphaF((if (level == 1) 0.16f else 0.24f) * f)
-            canvas.drawCircle(p.x, p.y, dp(9f) * f, trailPaint)
-            trailPaint.color = Color.WHITE.withAlphaF((if (level == 1) 0.5f else 0.78f) * f)
-            canvas.drawCircle(p.x, p.y, dp(3f) * f, trailPaint)
+            prev = p
         }
+        trailPaint.style = Paint.Style.FILL
     }
 
     private fun drawParticles(canvas: Canvas, now: Long) {
@@ -1991,7 +2069,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val cx = space.rect.centerX()
         val rect = RectF(cx - w / 2f, space.rect.top - h - dp(10f), cx + w / 2f, space.rect.top - dp(10f))
         if (rect.top < dp(2f)) rect.offset(0f, dp(2f) - rect.top)
-        val pop = if (config.animation == 0 || scrubStartTime == 0L) 1f else easeOutBack(clamp01((now - scrubStartTime) / 200f))
+        val pop = if (config.animation == 0 || scrubStartTime == 0L) 1f else easeOutCubic(clamp01((now - scrubStartTime) / 200f))
         canvas.save()
         canvas.translate(cx, rect.centerY())
         canvas.scale(0.7f + 0.3f * pop, 0.7f + 0.3f * pop)
@@ -2146,7 +2224,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (pointerId >= 0) pointerPresses[pointerId] = lk
         pressAnims[lk.key.id] = PressAnim(now, x, y)
         popupCandidate = null
-        feedback(lk.key.type == KeyType.BACKSPACE)
+        feedback(clickKindFor(lk.key))
         noteCharacterPress(lk.key, now)
         spawnParticles(lk.rect.centerX(), lk.rect.centerY(), now)
 
@@ -2169,6 +2247,17 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 // CHAR, ENTER, SHIFT and all MODE keys fire on down. The matching up event is now
                 // only visual clean-up, so fast overlapping taps always register.
                 service.onKey(lk.key)
+                // A letter press also seeds a possible swipe gesture. If the finger stays put,
+                // the letter above stands; if it drags across keys, we merge them into a word.
+                if (lk.key.type == KeyType.CHAR && lk.key.output.length == 1 && lk.key.output[0].isLetter() && config.swipeTyping) {
+                    swipePointerId = pointerId
+                    swipeLetters.setLength(0)
+                    swipeLetters.append(lk.key.output.lowercase())
+                    swipeStartX = x
+                    swipeStartY = y
+                    lastSwipeKeyId = lk.key.id
+                    swiping = false
+                }
             }
         }
         invalidate()
@@ -2177,6 +2266,21 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private fun handleMove(x: Float, y: Float, now: Long, pointerId: Int = -1) {
         lastInteraction = now
         addTrailPoint(x, y, now)
+
+        // Accent fan: slide horizontally over the bubbles to pick a variant. Swallowing the
+        // move here keeps the base press alive while the finger travels up into the fan.
+        if (variantActive) {
+            val rects = variantFanRects()
+            if (rects.isNotEmpty()) {
+                val idx = rects.indexOfFirst { x >= it.left && x <= it.right }
+                if (idx >= 0 && idx != variantSelected) {
+                    variantSelected = idx
+                    feedback(ClickKind.LETTER)
+                }
+            }
+            invalidate()
+            return
+        }
 
         val toolId = pressedTool
         if (toolId != null) {
@@ -2232,6 +2336,22 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             return
         }
 
+        // Swipe typing: while dragging from the first letter, collect each new letter crossed.
+        if (config.swipeTyping && pointerId == swipePointerId && swipeLetters.isNotEmpty() && panel == null) {
+            val over = findKeyAt(x, y)
+            if (over != null && over.key.type == KeyType.CHAR && over.key.output.length == 1 &&
+                over.key.output[0].isLetter() && over.key.id != lastSwipeKeyId) {
+                lastSwipeKeyId = over.key.id
+                swipeLetters.append(over.key.output.lowercase())
+                swiping = true
+                // Keep the visual press on the key currently under the finger.
+                pressAnims[over.key.id] = PressAnim(now, x, y)
+                if (pointerId >= 0) pointerPresses[pointerId] = over
+                invalidate()
+                return
+            }
+        }
+
         val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null)
             ?: pressedKey ?: return
         if (pk.key.id == "space") {
@@ -2255,6 +2375,42 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     private fun handleUp(x: Float, y: Float, now: Long, pointerId: Int = -1) {
         lastInteraction = now
+
+        if (variantActive) {
+            val lk = variantLk
+            val chosen = variantChars.getOrNull(variantSelected)
+            variantActive = false
+            variantLk = null
+            if (lk != null && chosen != null && chosen != variantChars.getOrNull(variantBaseIndex)) {
+                feedback(ClickKind.LETTER)
+                service.replaceLastCharacter(chosen.toString())
+            }
+            // Release the visual press state for this key.
+            pressAnims[lk?.key?.id]?.upTime = now
+            pointerPresses.remove(pointerId)
+            if (pressedKey === lk) pressedKey = null
+            invalidate()
+            return
+        }
+
+        // Swipe release: merge the crossed letters into one word. The first letter was
+        // already typed on touch-down, so the service deletes it before committing the word.
+        if (config.swipeTyping && pointerId == swipePointerId && swiping && swipeLetters.length >= 2) {
+            val path = swipeLetters.toString()
+            swiping = false
+            swipeLetters.setLength(0)
+            swipePointerId = -1
+            feedback(ClickKind.LETTER)
+            service.commitSwipe(path)
+            cancelPressedKey(now, pointerId)
+            invalidate()
+            return
+        }
+        if (pointerId == swipePointerId) {
+            swipePointerId = -1
+            swiping = false
+            swipeLetters.setLength(0)
+        }
 
         val tabId = pressedTool
         if (tabId != null && tabId.startsWith("tab_")) {
@@ -2363,7 +2519,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 if (rect != null) {
                     spawnShock(rect.centerX(), rect.centerY(), now, if (theme.isIos) theme.keyText else theme.accent)
                 }
-                service.applySuggestion(idx)
+                service.applyStripItem(idx)
             }
             invalidate()
             return
@@ -2457,6 +2613,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun cancelTouch(now: Long) {
+        variantActive = false
+        variantLk = null
+        swiping = false
+        swipeLetters.setLength(0)
+        swipePointerId = -1
         pressedTool = null
         pressedSuggestion = -1
         pressedEmojiTab = -1
@@ -2474,6 +2635,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun clearPressedState() {
+        variantActive = false
+        variantLk = null
+        swiping = false
+        swipeLetters.setLength(0)
+        swipePointerId = -1
         pressedTool = null
         pressedSuggestion = -1
         pressedEmojiTab = -1
@@ -2512,13 +2678,20 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     // Feedback & effects
     // ---------------------------------------------------------------------------------------------
 
-    private fun feedback(delete: Boolean = false) {
+    private fun feedback(kind: ClickKind = ClickKind.SPECIAL) {
         if (config.haptics) {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         if (config.sound) {
-            service.playKeySound(delete)
+            service.playKeySound(kind)
         }
+    }
+
+    /** Maps a laid-out key to the recorded click that the iPhone keyboard plays for it. */
+    private fun clickKindFor(key: Key): ClickKind = when {
+        key.type == KeyType.SPACE -> ClickKind.SPACE
+        key.type == KeyType.CHAR -> ClickKind.LETTER
+        else -> ClickKind.SPECIAL
     }
 
     private fun noteCharacterPress(key: Key, now: Long) {
@@ -2536,77 +2709,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         while (trailPoints.size > limit) trailPoints.removeFirst()
     }
 
-    private fun spawnParticles(cx: Float, cy: Float, now: Long) {
-        val level = config.animation
-        if (level == 0) return
-        val baseCount = when (level) {
-            1 -> 3
-            2 -> 6
-            else -> 11
-        }
-        val count = max(1, (baseCount * quality).roundToInt())
-        val w = width.toFloat()
-        repeat(count) {
-            val angle = Random.nextFloat() * Math.PI.toFloat() * 2f
-            val speed = dp(26f + Random.nextFloat() * 74f)
-            val color = when (Random.nextInt(4)) {
-                0 -> theme.accent
-                1 -> theme.accent2
-                2 -> Color.WHITE
-                else -> theme.accent.mix(Color.WHITE, 0.45f)
-            }
-            particles.add(
-                Particle(
-                    x = cx + (Random.nextFloat() - 0.5f) * dp(22f),
-                    y = cy + (Random.nextFloat() - 0.5f) * dp(10f),
-                    vx = cos(angle) * speed,
-                    vy = -abs(sin(angle)) * speed - dp(16f),
-                    born = now,
-                    life = (330 + Random.nextInt(300)).toLong(),
-                    size = dp(1.6f + Random.nextFloat() * 2.2f),
-                    color = color
-                )
-            )
-        }
-        while (particles.size > 140) particles.removeAt(0)
-        if (w > 0f) lastInteraction = now
-    }
-
-    private fun spawnShock(cx: Float, cy: Float, now: Long, color: Int) {
-        if (config.animation == 0) return
-        shocks.add(Shock(cx, cy, now, dp(48f), color))
-        while (shocks.size > 12) shocks.removeAt(0)
-        lastInteraction = now
-    }
-
-    private fun spawnReleaseBurst(cx: Float, cy: Float, now: Long) {
-        val level = config.animation
-        if (level < 2) return
-        val count = max(1, ((if (level == 2) 4 else 8) * quality).roundToInt())
-        repeat(count) {
-            val angle = -Math.PI.toFloat() / 2f + (Random.nextFloat() - 0.5f) * 2.1f
-            val speed = dp(40f + Random.nextFloat() * 80f)
-            val color = when (Random.nextInt(3)) {
-                0 -> theme.accent
-                1 -> theme.accent2
-                else -> Color.WHITE
-            }
-            particles.add(
-                Particle(
-                    x = cx + (Random.nextFloat() - 0.5f) * dp(26f),
-                    y = cy + (Random.nextFloat() - 0.5f) * dp(8f),
-                    vx = cos(angle) * speed,
-                    vy = sin(angle) * speed,
-                    born = now,
-                    life = (260 + Random.nextInt(240)).toLong(),
-                    size = dp(1.4f + Random.nextFloat() * 2f),
-                    color = color
-                )
-            )
-        }
-        while (particles.size > 160) particles.removeAt(0)
-        lastInteraction = now
-    }
+    // iOS keyboards stay visually quiet: no confetti, no shockwaves, no release bursts.
+    // The bodies are intentionally empty; calls remain so future styles can opt back in.
+    private fun spawnParticles(cx: Float, cy: Float, now: Long) = Unit
+    private fun spawnShock(cx: Float, cy: Float, now: Long, color: Int) = Unit
+    private fun spawnReleaseBurst(cx: Float, cy: Float, now: Long) = Unit
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()

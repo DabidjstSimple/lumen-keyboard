@@ -206,6 +206,8 @@ data class LumenConfig(
     val toolbarVisible: Boolean,
     val iosLayout: Boolean,
     val doubleSpacePeriod: Boolean,
+    /** Drag across letter keys to type a whole word. */
+    val swipeTyping: Boolean,
     val autoCaps: Boolean,
     val incognito: Boolean,
     val phrases: List<String>
@@ -307,6 +309,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("double_space_period", true)
         set(value) = sp.edit().putBoolean("double_space_period", value).apply()
 
+    var swipeTyping: Boolean
+        get() = sp.getBoolean("swipe_typing", true)
+        set(value) = sp.edit().putBoolean("swipe_typing", value).apply()
+
     var autoCaps: Boolean
         get() = sp.getBoolean("auto_caps", true)
         set(value) = sp.edit().putBoolean("auto_caps", value).apply()
@@ -367,11 +373,17 @@ class Prefs(context: Context) {
             toolbarVisible = toolbarVisible,
             iosLayout = iosLayout,
             doubleSpacePeriod = doubleSpacePeriod,
+            swipeTyping = swipeTyping,
             autoCaps = autoCaps,
             incognito = incognito,
             phrases = phrases
         )
     }
+
+    /** Remember the last app profile seen, so the keyboard can show it even before focus settles. */
+    var lastAppProfile: String
+        get() = sp.getString("last_app_profile", "GENERAL") ?: "GENERAL"
+        set(value) = sp.edit().putString("last_app_profile", value).apply()
 
     fun reset() {
         sp.edit().clear().apply()

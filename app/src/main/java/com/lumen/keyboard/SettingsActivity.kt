@@ -188,7 +188,7 @@ class SettingsActivity : AppCompatActivity() {
 
         feelCard.addView(textView("ANIMATION", 10.5f, muted, LumenType.bold, 0.12f), matchLp(bottom = 7f))
         val animationSeg = SegmentedView(this).apply {
-            configure(listOf("Off", "Subtle", "Fluid", "Wild"), prefs.animation, config.theme.accent, config.theme.accent2)
+            configure(listOf("Off", "Quick", "iOS", "Smooth"), prefs.animation, config.theme.accent, config.theme.accent2)
             onSelect = { index ->
                 prefs.animation = index
                 applyConfigChange()
@@ -197,7 +197,7 @@ class SettingsActivity : AppCompatActivity() {
         accentSegments.add(animationSeg)
         feelCard.addView(animationSeg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(44f)))
         feelCard.addView(
-            textView("Controls the comet trail, shockwaves, sparks, ripples and aurora motion.", 11.3f, muted, LumenType.regular),
+            textView("iOS-style: a clean fade and a subtle press. No sparks or confetti. Smooth adds gestures; Off is instant.", 11.3f, muted, LumenType.regular),
             matchLp(top = 6f)
         )
 
@@ -262,7 +262,7 @@ class SettingsActivity : AppCompatActivity() {
         accentSegments.add(soundSeg)
         typingCard.addView(soundSeg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(44f)))
         typingCard.addView(
-            textView("iOS click uses a short synthesized \"tock\" bundled with the app, so it sounds the same on every phone.", 11.3f, muted, LumenType.regular).apply {
+            textView("iOS click uses real iPhone recordings — a bright tick for letters, a deeper thock for space, and a soft click for the function keys. Sounds the same on every phone.", 11.3f, muted, LumenType.regular).apply {
                 setLineSpacing(dp(2f), 1f)
             },
             matchLp(top = 6f)
@@ -285,6 +285,11 @@ class SettingsActivity : AppCompatActivity() {
         typingCard.addView(divider())
         typingCard.addView(switchRow("Double-space period", "Tap space twice to end a sentence", prefs.doubleSpacePeriod) {
             prefs.doubleSpacePeriod = it
+            applyConfigChange()
+        })
+        typingCard.addView(divider())
+        typingCard.addView(switchRow("Swipe typing", "Slide across letters to type a whole word", prefs.swipeTyping) {
+            prefs.swipeTyping = it
             applyConfigChange()
         })
         typingCard.addView(divider())
@@ -358,7 +363,7 @@ class SettingsActivity : AppCompatActivity() {
         // About
         content.addView(sectionLabel("ABOUT"), matchLp(top = 22f, bottom = 8f))
         val aboutCard = card()
-        aboutCard.addView(textView("Lumen Keyboard  ·  v1.3.0", 15f, Color.WHITE, LumenType.bold))
+        aboutCard.addView(textView("Lumen Keyboard  ·  v1.4.0", 15f, Color.WHITE, LumenType.bold))
         aboutCard.addView(
             textView("A local-first keyboard. No internet permission, no analytics, no account. Your typing, clips and phrases stay on this device.", 12f, muted, LumenType.regular).apply {
                 setLineSpacing(dp(2f), 1f)

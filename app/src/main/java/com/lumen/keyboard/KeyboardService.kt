@@ -38,6 +38,26 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     var suggestions: List<String> = emptyList()
         private set
 
+    /** Per-app adaptive state, refreshed whenever an input field takes focus. */
+    var appProfile: AppProfile = AppProfile.GENERAL
+        private set
+    var quickKeys: List<String> = emptyList()
+        private set
+    private var forceSend = false
+
+    /** Everything shown in the suggestion strip: app quick keys first, then word suggestions. */
+    fun stripItems(): List<String> = (quickKeys + suggestions).take(3)
+
+    fun applyStripItem(index: Int) {
+        if (index < quickKeys.size) {
+            val text = quickKeys.getOrNull(index) ?: return
+            currentInputConnection?.commitText(text, 1)
+            lastKeyWasSpace = false
+        } else {
+            applySuggestion(index - quickKeys.size)
+        }
+    }
+
     private var lastShiftTap = 0L
     private var lastSpaceTap = 0L
     private var lastKeyWasSpace = false
@@ -98,10 +118,20 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         lastKeyWasSpace = false
         lastSpaceTap = 0L
         shiftState = ShiftState.OFF
+
+        // Per-app adaptation. The package name is available to any IME; we only use it
+        // locally to pick quick keys and a visible mode chip — nothing is transmitted.
+        appProfile = AppProfiles.detect(info?.packageName, info)
+        quickKeys = appProfile.quickKeys
+        forceSend = appProfile.forceSendKey
+        prefs.lastAppProfile = appProfile.name
+
         keyboardView?.reloadConfig(resetMode = true)
+        keyboardView?.onAppProfile(appProfile)
         keyboardView?.onInsetsChanged(insetsTop, insetsBottom)
         applyKeyboardHeight()
-        keyboardView?.setEnterLabel(Layouts.enterLabel(info))
+        val baseLabel = Layouts.enterLabel(info)
+        keyboardView?.setEnterLabel(if (forceSend) "SEND" else baseLabel)
         val before = fetchBefore(256)
         updateAutoCapsFrom(before)
         refreshSuggestionsFrom(before)
@@ -177,13 +207,16 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     // ---------------------------------------------------------------------------------------------
 
     /** Called on every key-down from [KeyboardView]. */
-    fun playKeySound(delete: Boolean) {
+    fun playKeySound(kind: ClickKind) {
         if (prefs.soundStyle == 1) {
             val player = soundPlayer ?: KeySoundPlayer(this).also { soundPlayer = it }
-            player.play(delete)
+            player.play(kind)
         } else {
             audioManager?.playSoundEffect(
-                if (delete) AudioManager.FX_KEYPRESS_DELETE else AudioManager.FX_KEY_CLICK,
+                when (kind) {
+                    ClickKind.SPECIAL -> AudioManager.FX_KEYPRESS_DELETE
+                    else -> AudioManager.FX_KEY_CLICK
+                },
                 0.5f
             )
         }
@@ -296,6 +329,37 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         refreshSuggestionsFrom(after)
     }
 
+    /**
+     * Commit a swipe path as a single word. The first letter was already typed on touch-down,
+     * so delete it, resolve the full path, and commit the word with a trailing space.
+     */
+    fun commitSwipe(path: String) {
+        val ic = currentInputConnection ?: return
+        val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
+        val word = SuggestionEngine.resolveSwipe(path, userWords)
+        ic.deleteSurroundingTextInCodePoints(1, 0)
+        val shown = if (isShiftActive()) word.replaceFirstChar { it.uppercase() } else word
+        ic.commitText("$shown ", 1)
+        lastKeyWasSpace = true
+        lastSpaceTap = SystemClock.uptimeMillis()
+        if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
+        if (!appProfile.disableLearning && word.length > 1) prefs.addUserWord(word)
+        val after = fetchBefore(256)
+        updateAutoCapsFrom(after)
+        refreshSuggestionsFrom(after)
+    }
+
+    /** Replaces the character just committed on key-down with a long-press variant. */
+    fun replaceLastCharacter(variant: String) {
+        val ic = currentInputConnection ?: return
+        ic.deleteSurroundingTextInCodePoints(1, 0)
+        ic.commitText(variant, 1)
+        lastKeyWasSpace = false
+        val after = fetchBefore(256)
+        updateAutoCapsFrom(after)
+        refreshSuggestionsFrom(after)
+    }
+
     fun onBackspace() {
         val ic = currentInputConnection ?: return
         val handled = ic.deleteSurroundingTextInCodePoints(1, 0)
@@ -322,7 +386,10 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             action == EditorInfo.IME_ACTION_DONE
 
         var handled = false
-        if (!noAction && !multiline && isAction) {
+        if (forceSend && !multiline) {
+            handled = ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        }
+        if (!handled && !noAction && !multiline && isAction) {
             handled = ic.performEditorAction(action)
         }
         if (!handled) {
@@ -336,7 +403,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     }
 
     private fun learnWordFrom(before: String) {
-        if (prefs.incognito) return
+        if (prefs.incognito || appProfile.disableLearning) return
         val match = WORD_TAIL.find(before) ?: return
         prefs.addUserWord(match.groupValues[1])
     }
@@ -356,7 +423,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             return
         }
         val context = SuggestionEngine.context(before.takeLast(96))
-        val userWords = if (prefs.incognito) emptyList() else prefs.userWords()
+        val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
         suggestions = SuggestionEngine.suggest(
             prefixRaw = context.prefix,
             previousRaw = context.previous,

@@ -147,4 +147,59 @@ object SuggestionEngine {
             word
         }
     }
+
+    /**
+     * Resolve a swipe path (the ordered letters the finger crossed) into a word.
+     * Prefers an exact match, then the user's learned words, then the closest common word
+     * by a subsequence-aware score. Falls back to the raw typed sequence.
+     */
+    fun resolveSwipe(path: String, userWords: List<String>): String {
+        if (path.isEmpty()) return path
+        val p = path.lowercase(Locale.US)
+        if (p.length == 1) return p
+
+        // Exact: the user crossed every letter of a known word.
+        if (WORDS.contains(p)) return p
+        if (userWords.any { it.lowercase(Locale.US) == p }) return p
+
+        val pool = (userWords + WORDS).distinct()
+        var best: String? = null
+        var bestScore = -1f
+        for (word in pool) {
+            val w = word.lowercase(Locale.US)
+            if (w.length < 2) continue
+            val score = swipeScore(p, w)
+            if (score > bestScore) {
+                bestScore = score
+                best = word
+            }
+        }
+        // Only accept a correction when it is a plausible match; otherwise type raw letters.
+        return if (best != null && bestScore >= 0.62f) best else p
+    }
+
+    /** Similarity of a swipe path to a word, rewarding prefix and subsequence alignment. */
+    private fun swipeScore(path: String, word: String): Float {
+        if (path == word) return 1f
+        var score = 0f
+        // Prefix bonus: swipes usually start on the correct first letter.
+        var prefix = 0
+        while (prefix < path.length && prefix < word.length && path[prefix] == word[prefix]) prefix++
+        score += (prefix.toFloat() / word.length) * 0.45f
+        // Greedy subsequence coverage: how many path letters appear in order in the word.
+        var pi = 0
+        var matched = 0
+        for (ch in word) {
+            if (pi < path.length && path[pi] == ch) {
+                matched++
+                pi++
+            }
+        }
+        val coverage = matched.toFloat() / path.length
+        score += coverage * 0.40f
+        // Length closeness penalty.
+        val lenPenalty = 1f - (kotlin.math.abs(path.length - word.length).toFloat() / word.length)
+        score += lenPenalty.coerceAtLeast(0f) * 0.15f
+        return score.coerceIn(0f, 1f)
+    }
 }
