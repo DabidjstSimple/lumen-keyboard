@@ -464,16 +464,20 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             rowsTop = headerBottom + dp(6f) * if (compact) 0.7f else 1f
         }
         val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout, landscape, symbolPage)
-        rowH = dp(config.keyHeightDp.toFloat()) * scale
-        if (compact) {
-            // If the screen is so short that even the scaled layout overflows, squeeze the
-            // rows a little further so the floor never runs under the app.
-            val reserved = rowsTop + rows.size * rowH + (rows.size - 1) * dp(config.rowGapDp.toFloat()) * 0.55f +
-                dp(PANEL_BAR_H) * 0.76f + dp(BAR_GAP) + dp(PAD_BOTTOM) * 0.5f
-            val overflow = reserved - capH
-            if (overflow > 0f) {
-                rowH = (rowH - overflow / rows.size).coerceAtLeast(dp(30f))
-            }
+
+        // Fit the key rows to the vertical space actually available between the top of the
+        // grid and the bottom of the keyboard. This makes the bottom row sit right above the
+        // system bar instead of leaving an empty strip of background, and keeps keys from
+        // looking wide/flat when the view is short (landscape). Works for every layer because
+        // letter and symbol pages always use the same number of rows.
+        val naturalRowH = dp(config.keyHeightDp.toFloat()) * scale
+        val fitGapY = dp(config.rowGapDp.toFloat()) * if (compact) 0.55f else 1f
+        val bottomLimit = capH - dp(PAD_BOTTOM) * scale.coerceAtLeast(0.5f)
+        val availableForRows = bottomLimit - rowsTop
+        rowH = if (availableForRows > 0f && rows.isNotEmpty()) {
+            ((availableForRows - (rows.size - 1) * fitGapY) / rows.size).coerceAtLeast(dp(30f))
+        } else {
+            naturalRowH
         }
 
         // Legacy toolbar buttons
