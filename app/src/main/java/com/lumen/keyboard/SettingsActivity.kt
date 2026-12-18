@@ -267,6 +267,19 @@ class SettingsActivity : AppCompatActivity() {
             },
             matchLp(top = 6f)
         )
+        val testSoundButton = LumenButton(this).apply {
+            text = "Test sound"
+            styleButton(false, config.theme.accent, config.theme.accent2)
+        }
+        testSoundButton.setOnClickListener {
+            val tester = KeySoundPlayer(this@SettingsActivity)
+            tester.play(ClickKind.LETTER)
+            tester.play(ClickKind.SPACE)
+            tester.play(ClickKind.SPECIAL)
+            testSoundButton.postDelayed({ tester.release() }, 600L)
+        }
+        accentButtons.add(testSoundButton)
+        typingCard.addView(testSoundButton, matchLp(top = 10f))
         typingCard.addView(divider(), matchLp(top = 10f))
         typingCard.addView(switchRow("Key popups", "Magnified preview above the pressed key", prefs.popups) {
             prefs.popups = it
