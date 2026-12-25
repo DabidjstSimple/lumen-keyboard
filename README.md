@@ -2,13 +2,13 @@
 
 A fluid, local-first Android keyboard with an iOS-clean keycap mode, real iPhone key sounds, swipe typing, per-app layouts, and a Theme Studio that makes every detail yours.
 
-**Package:** `com.lumen.keyboard` · **Version:** 1.4.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
+**Package:** `com.lumen.keyboard` · **Version:** 1.6.0 · **Min Android:** 8.0 (API 26) · **Target:** Android 14 (API 34)
 
 [![Lumen Keyboard desktop preview](preview/screenshots/showcase-desktop.png)](preview/screenshots/showcase-desktop.png)
 
 > **Try the interactive preview:** open [`preview/index.html`](preview/index.html) in any modern browser. It is a single self-contained file with no network requests.
 >
-> **Install the APK:** [`dist/lumen-keyboard-v1.4.0-debug.apk`](dist/lumen-keyboard-v1.4.0-debug.apk) (4.1 MB, debug-signed).
+> **Install the APK:** [`dist/lumen-keyboard-v1.6.0-debug.apk`](dist/lumen-keyboard-v1.4.0-debug.apk) (4.0 MB, debug-signed).
 
 ---
 
@@ -19,13 +19,18 @@ A fluid, local-first Android keyboard with an iOS-clean keycap mode, real iPhone
 | **iOS Keycap Mode** | **iOS Light** and **iOS Dark** themes with white/grey keycaps, darker function keys, lowercase keycaps when Shift is off, a clean predictive bar with hairline dividers, a blank spacebar and a keycap magnifier popup. |
 | **Quiet iOS feel** | A clean, static backdrop and restrained iOS-style press feedback — no sparks, shockwaves or bouncy entrances. |
 | **Flow Pad** | Swipe across the spacebar to scrub the cursor character by character, with a floating offset pill. |
-| **Swipe typing** | Slide across letter keys to type a whole word, resolved on-device against your learned words and a common-word list. A thin trail follows your finger; toggle it in Theme Studio. |
+| **Swipe typing** | Slide across letter keys to type a whole word, resolved on-device against your learned words and a common-word list. Three ranked candidates appear in the strip, the word auto-spaces, whole-word backspace removes it, and a thin trail follows your finger. |
+| **Fast two-finger typing** | Every finger is tracked by pointer ID. A second finger commits the first key immediately in press order, taps ignore jitter, gaps have no dead zones and edge taps prefer the likely next letter. An optional debug overlay shows touch points and registered keys. |
+| **Corrections** | On-device auto-correction, spell-check suggestions, light grammar fixes (repeated word, lone "i", stray space before punctuation) and an optional offensive-word filter. |
+| **Smart suggestions** | Word suggestions, next-word predictions, optional contact names (permission asked first), spell fixes and the last copied text — each toggleable. |
+| **Shortcuts** | Double-space period, auto-space after punctuation, return to letters after apostrophe, long-press numbers & symbols, flick down for symbols with adjustable sensitivity. |
+| **Custom keys & look** | Number row (also in password fields), emoji / language switch / comma / period key toggles, four key fonts, emoji size, themes, font size, key height, one-handed mode, vibration strength, sound volume, key pop-up and long-press delay (default 300 ms). |
 | **Accent variants** | Long-press a letter to fan out its accented forms (é, ñ, ü …) and slide to pick one. |
 | **Per-app layouts** | Quietly adapts to the field: @/.com on email, domain keys on URLs, brace keys for code, a big Send key in chat, and a minimal private layout for passwords — with a visible CHAT/MAIL/CODE/PRIVATE chip. |
 | **iPhone key sounds** | Real iPhone keyboard recordings: a bright tick for letters, a deeper thock for space, and a softer click for function keys. |
-| **Clip Vault** | Local clipboard history with pin, paste and delete. Pinned clips stay on top; captures pause in Incognito. |
+| **Clip Vault** | Local clipboard history with pin, paste and delete, adjustable expiry (default 1 hour; pinned clips stay), copied images and screenshots, phone/address/link detection, and recent copied text in the suggestion bar. Password fields and sensitive clips are never saved; captures pause in Incognito. |
 | **Phrase Deck** | Quick-reply shortcuts stored on-device and editable in Theme Studio (up to 8). |
-| **Theme Studio** | Eight themes (including iOS Light & Dark), accent glow, key radius, key height, animation energy and one-handed layout — every change applies instantly to a live keyboard preview. |
+| **Theme Studio** | Eight themes (including iOS Light & Dark), accent glow, key radius, key height, fonts, animation energy, one-handed layout, corrections, suggestions, shortcuts, key feedback, clipboard, contact suggestions and alternate app icon — every change applies instantly to a live keyboard preview, and every slider has a **Use default** button. |
 | **Incognito mode** | Pauses learning, WPM tracking and clipboard capture, and hides the Clip Vault while active. |
 
 ### Customization at a glance
@@ -38,11 +43,15 @@ A fluid, local-first Android keyboard with an iOS-clean keycap mode, real iPhone
 | Key height | 44–56 dp |
 | Animation | Off, Quick, iOS, Smooth (restrained iOS-style fade and press; no sparks or confetti) |
 | One-handed | Center, Left, Right (toolbar button cycles through them) |
-| Behavior toggles | Haptic feedback, key sounds, key popups, number row, suggestions, double-space period, swipe typing, auto-capitalize, Incognito |
+| Behavior toggles | Auto-correction, spell check, grammar check, offensive word filter, word / next-word / contact suggestions, emoji / language / comma / period keys, auto-space after punctuation, apostrophe return, long-press symbols, flick down symbols, double-space period, swipe typing, auto-capitalize, Incognito |
+| Key press | Haptic toggle + vibration strength, key sounds + volume + style, key pop-ups, long-press delay, alternate app icon |
+| Clipboard | History toggle, expiry slider (default 60 min), recent clips in suggestion bar, phone/address detection, recent screenshots; pin and delete in the vault |
+| Sliders | Every slider has a **Use default** button |
 
 ### Typing behavior
 
-- Three suggestion pills above the keys, driven by a fully on-device engine: ~700 common English words, 58 bigram hints and words you type yourself. In iOS themes the strip renders as a clean bar with hairline dividers.
+- Three suggestion pills above the keys, driven by a fully on-device engine: ~700 common English words, 58 bigram hints, words you type yourself, contact names (optional) and the last clip. In iOS themes the strip renders as a clean bar with hairline dividers.
+- Corrections run locally when you finish a word: confident single-edit auto-correction, spelling suggestions while typing, duplicate-word and lone-"i" grammar fixes, and optional offensive-word masking.
 - In iOS themes, letter keycaps show lowercase when Shift is off and uppercase when Shift is active; Shift turns white while active; Return is flat iOS blue for action keys (Send/Go/Search) and grey for a plain newline.
 - Shift auto-capitalizes sentences, single tap capitalizes one letter, double tap locks Shift.
 - Double-tap space inserts a period and a space. Accepting a suggestion that commits a trailing space lets the very next space tap complete the period.
@@ -82,7 +91,13 @@ lumen-keyboard/
 │   │   ├── Layouts.kt               Key layouts, symbol layer, emoji grid
 │   │   ├── Prefs.kt                 Themes, config and SharedPreferences storage
 │   │   ├── SuggestionEngine.kt      On-device prefix + next-word suggestions
-│   │   ├── ClipboardStore.kt        Local Clip Vault
+│   │   ├── ClipboardStore.kt        Local Clip Vault (text + image files)
+│   │   ├── ClipDetector.kt          Local phone/address/link/email + sensitivity detection
+│   │   ├── Corrections.kt           Auto-correction, spell + grammar helpers
+│   │   ├── ContactSuggestions.kt    Optional on-device contact suggestions
+│   │   ├── KeyAlternates.kt         Long-press / flick alternate symbols
+│   │   ├── TouchMath.kt             Pure hit-testing and gesture rules (unit tested)
+│   │   ├── AppIcon.kt               Build info + alternate launcher icon switch
 │   │   └── UiUtils.kt               Drawing, color and animation helpers
 │   └── res/                         Icons, theme, strings, IME metadata
 ├── preview/
@@ -94,7 +109,7 @@ lumen-keyboard/
 └── app/build.gradle.kts
 ```
 
-The UI is built with native Android Views and a custom `View` canvas; the only dependencies are `androidx.core:core-ktx:1.13.1` and `androidx.appcompat:appcompat:1.7.0`.
+The UI is built with native Android Views and a custom `View` canvas; the only dependencies are `androidx.core:core-ktx:1.13.1` and `androidx.appcompat:appcompat:1.7.0`. JVM unit tests (`./gradlew testDebugUnitTest`) cover hit-testing, gesture rules, corrections, clip detection, contact matching, key alternates and layout weights.
 
 ---
 
@@ -130,7 +145,7 @@ export JAVA_HOME=$(dirname $(dirname $(readlink -f $(command -v java))))
 ## Install and enable
 
 ```bash
-adb install -r dist/lumen-keyboard-v1.4.0-debug.apk
+adb install -r dist/lumen-keyboard-v1.6.0-debug.apk
 ```
 
 1. Open **Lumen Keyboard** from the app drawer.
@@ -162,11 +177,13 @@ The app includes shortcuts to the system input method settings and the keyboard 
 
 ## Privacy
 
-- **No `INTERNET` permission** is declared. The only permission in the built APK is AndroidX's internal, signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added automatically for local broadcast receivers.
-- Settings, phrase deck, learned words and clips are stored in local `SharedPreferences` on the device.
+- **No `INTERNET` permission** is declared, so nothing can leave the device.
+- `VIBRATE` powers adjustable haptic strength. `READ_CONTACTS` is optional: it is only requested when you switch contact suggestions on, names are read on-device, cached in memory, never saved or uploaded.
+- Settings, phrase deck, learned words, clips and image clips (private app storage) are stored on the device only.
 - No accounts, analytics, ads or cloud sync.
 - Incognito mode stops learning new words, clears typing-speed tracking, pauses clipboard capture and shows a paused state instead of the Clip Vault.
-- Clipboard capture uses Android's `ClipboardManager` listener while the keyboard service is active; behavior can vary by Android version and OEM clipboard privacy rules.
+- Clipboard capture uses Android's `ClipboardManager` listener while the keyboard service is active; clips flagged sensitive by the system (password fields), one-time codes and card numbers are skipped, and behavior can vary by Android version and OEM clipboard privacy rules.
+- Copied images and screenshots are saved as private files inside the app and shared one at a time through a non-exported `FileProvider` when you paste them.
 
 ---
 

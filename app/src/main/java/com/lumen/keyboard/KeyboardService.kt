@@ -1,11 +1,15 @@
 package com.lumen.keyboard
 
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowInsets
 import android.media.AudioManager
 import android.os.SystemClock
@@ -13,7 +17,14 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
+import java.io.File
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChangedListener {
@@ -31,6 +42,18 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     private var clipboardManager: ClipboardManager? = null
     private var audioManager: AudioManager? = null
     private var soundPlayer: KeySoundPlayer? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    /** Cached contact names (loaded off the main thread, only after permission). */
+    private var contacts: List<ContactEntry> = emptyList()
+    private var contactsLoading = false
+
+    /** Last copied text, offered in the suggestion strip while enabled. */
+    private var liveClip: Clip? = null
+    /** Set while we change the clipboard ourselves, so we never re-capture our own paste. */
+    private var suppressClipCapture = 0
 
     var shiftState: ShiftState = ShiftState.OFF
         private set
@@ -55,25 +78,73 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     private var swipeMode = false
     private var lastSwipedWord: String? = null
 
+    /** One entry of the suggestion strip; the label is shown, the action runs on tap. */
+    private sealed class StripEntry {
+        data class Quick(val text: String) : StripEntry()
+        data class Word(val text: String) : StripEntry()
+        data class ClipItem(val clip: Clip) : StripEntry()
+        data class Swiped(val index: Int) : StripEntry()
+    }
+
+    private fun buildStripEntries(): List<StripEntry> {
+        if (swipeMode && swipeCandidates.isNotEmpty()) {
+            return swipeCandidates.take(3).mapIndexed { i, _ -> StripEntry.Swiped(i) }
+        }
+        val out = ArrayList<StripEntry>()
+        for (k in quickKeys) {
+            out.add(StripEntry.Quick(k))
+            if (out.size >= 3) return out
+        }
+        for (w in suggestions) {
+            out.add(StripEntry.Word(w))
+            if (out.size >= 3) return out
+        }
+        val clip = liveClip
+        if (prefs.clipSuggestions && clip != null && out.size < 3) {
+            out.add(StripEntry.ClipItem(clip))
+        }
+        return out.take(3)
+    }
+
+    private fun clipLabel(clip: Clip): String {
+        if (clip.isImage) return if (clip.screenshot) "📸 Screenshot" else "🖼 Image"
+        val clean = clip.text.replace(Regex("\\s+"), " ").trim()
+        val short = if (clean.length > 20) clean.take(19) + "…" else clean
+        return "📋 $short"
+    }
+
     /**
      * Everything shown in the suggestion strip. After a swipe it is the three ranked swipe
-     * candidates; otherwise app quick keys come first, then word suggestions.
+     * candidates; otherwise app quick keys come first, then word suggestions, then the last
+     * copied text when enabled.
      */
-    fun stripItems(): List<String> =
-        if (swipeMode && swipeCandidates.isNotEmpty()) swipeCandidates.take(3)
-        else (quickKeys + suggestions).take(3)
+    fun stripItems(): List<String> = buildStripEntries().map { entry ->
+        when (entry) {
+            is StripEntry.Quick -> entry.text
+            is StripEntry.Word -> entry.text
+            is StripEntry.ClipItem -> clipLabel(entry.clip)
+            is StripEntry.Swiped -> swipeCandidates.getOrElse(entry.index) { "" }
+        }
+    }
 
     fun applyStripItem(index: Int) {
-        if (swipeMode && swipeCandidates.isNotEmpty()) {
-            applySwipeCandidate(index)
-            return
-        }
-        if (index < quickKeys.size) {
-            val text = quickKeys.getOrNull(index) ?: return
-            currentInputConnection?.commitText(text, 1)
-            lastKeyWasSpace = false
-        } else {
-            applySuggestion(index - quickKeys.size)
+        val entry = buildStripEntries().getOrNull(index) ?: return
+        when (entry) {
+            is StripEntry.Swiped -> applySwipeCandidate(entry.index)
+            is StripEntry.Quick -> {
+                val ic = currentInputConnection ?: return
+                clearSwipeMode()
+                ic.commitText(entry.text, 1)
+                lastKeyWasSpace = false
+                val before = fetchBefore(256)
+                updateAutoCapsFrom(before)
+                refreshSuggestionsFrom(before)
+            }
+            is StripEntry.Word -> {
+                val idx = suggestions.indexOf(entry.text)
+                if (idx >= 0) applySuggestion(idx)
+            }
+            is StripEntry.ClipItem -> commitClipItem(entry.clip)
         }
     }
 
@@ -133,8 +204,6 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         return root
     }
 
-    private fun dp(value: Float): Float = value * resources.displayMetrics.density
-
     private fun updateInsets(top: Int, bottom: Int) {
         insetsTop = top
         insetsBottom = bottom
@@ -152,6 +221,9 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         quickKeys = appProfile.quickKeys
         forceSend = appProfile.forceSendKey
         prefs.lastAppProfile = appProfile.name
+
+        refreshLiveClip()
+        maybeLoadContacts()
 
         keyboardView?.reloadConfig(resetMode = true)
         keyboardView?.onAppProfile(appProfile)
@@ -206,6 +278,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         clipboardManager?.removePrimaryClipChangedListener(this)
         soundPlayer?.release()
         soundPlayer = null
+        ioExecutor.shutdownNow()
         scrubEnd()
         super.onDestroy()
     }
@@ -235,16 +308,17 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     /** Called on every key-down from [KeyboardView]. */
     fun playKeySound(kind: ClickKind) {
+        val volume = (prefs.soundVolume / 100f).coerceIn(0.05f, 1f)
         if (prefs.soundStyle == 1) {
             val player = soundPlayer ?: KeySoundPlayer(this).also { soundPlayer = it }
-            player.play(kind)
+            player.play(kind, volume)
         } else {
             audioManager?.playSoundEffect(
                 when (kind) {
                     ClickKind.SPECIAL -> AudioManager.FX_KEYPRESS_DELETE
                     else -> AudioManager.FX_KEY_CLICK
                 },
-                0.5f
+                volume
             )
         }
     }
@@ -308,7 +382,16 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             KeyType.MODE_NUM -> keyboardView?.showSymbols(true)
             KeyType.MODE_ABC -> keyboardView?.showLetters()
             KeyType.MODE_SYMPAGE -> keyboardView?.toggleSymbolPage()
+            KeyType.LANGUAGE -> showLanguagePicker()
             KeyType.EMOJI, KeyType.SPACER -> Unit
+        }
+    }
+
+    /** Globe key: opens Android's keyboard switcher. */
+    private fun showLanguagePicker() {
+        runCatching {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showInputMethodPicker()
         }
     }
 
@@ -320,20 +403,93 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         } else {
             output
         }
-        ic.commitText(text, 1)
+        var before = fetchBefore(256)
+        when {
+            // Auto-space after sentence/clause punctuation: "Hi!" + "How" -> "Hi! How".
+            prefs.autoSpaceAfterPunctuation && text.length == 1 && text[0].isLetter() &&
+                Corrections.needsSpaceAfterPunctuation(before, text) -> {
+                ic.commitText(" $text", 1)
+            }
+            // Grammar: no stray space before punctuation ("Hello ," -> "Hello,").
+            prefs.grammarCheck && Corrections.shouldRemoveSpaceBeforePunctuation(before, text) -> {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(text, 1)
+            }
+            else -> ic.commitText(text, 1)
+        }
         lastKeyWasSpace = false
-        val wasLocked = shiftState == ShiftState.LOCKED
-        if (!wasLocked) shiftState = ShiftState.OFF
-        val before = fetchBefore(256)
-        if (!wasLocked) updateAutoCapsFrom(before)
+        if (shiftState != ShiftState.LOCKED) shiftState = ShiftState.OFF
+        // Typing an apostrophe on the symbol layer returns to the letter layer.
+        if (text == "'" && prefs.returnToLettersAfterApostrophe) {
+            keyboardView?.returnToLetters()
+        }
+        before = fetchBefore(256)
+        if (shiftState != ShiftState.LOCKED) updateAutoCapsFrom(before)
         refreshSuggestionsFrom(before)
+    }
+
+    /**
+     * Applies on-device corrections to the word just before the cursor when the user finishes
+     * it (space, enter, suggestion). Returns true when the editor text was changed.
+     */
+    private fun applyWordCorrections(ic: InputConnection, before: String): Boolean {
+        if (appProfile == AppProfile.PASSWORD) return false
+        val match = WORD_TAIL.find(before) ?: return false
+        val typed = match.groupValues[1]
+
+        // Grammar: remove an accidentally repeated word ("the the" -> "the").
+        if (prefs.grammarCheck) {
+            val dup = Corrections.duplicateWordBefore(before)
+            if (dup > 0) {
+                ic.deleteSurroundingText(dup, 0)
+                return true
+            }
+        }
+
+        // Grammar: a lone lowercase "i" becomes "I".
+        if (prefs.grammarCheck && typed.length == 1) {
+            val fixed = Corrections.capitalizeStandaloneI(typed)
+            if (fixed != null) {
+                ic.deleteSurroundingText(typed.length, 0)
+                ic.commitText(fixed, 1)
+                return true
+            }
+            return false
+        }
+        if (typed.length < 2) return false
+
+        // Optional offensive-word filter: mask the finished word.
+        if (prefs.offensiveFilter && Corrections.containsOffensive(typed)) {
+            val masked = Corrections.maskOffensive(typed)
+            if (masked != typed) {
+                ic.deleteSurroundingText(typed.length, 0)
+                ic.commitText(masked, 1)
+                return true
+            }
+        }
+
+        // Auto-correction: only confident single-edit fixes, and never rewrite ALL-CAPS words.
+        if (prefs.autoCorrect && appProfile != AppProfile.CODE && appProfile != AppProfile.URL) {
+            val allCaps = typed.length >= 2 && typed == typed.uppercase()
+            if (!allCaps) {
+                val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
+                val fix = Corrections.correctWord(typed, userWords)
+                if (fix != null && !fix.equals(typed, ignoreCase = true)) {
+                    val out = Corrections.matchCase(typed, fix)
+                    ic.deleteSurroundingText(typed.length, 0)
+                    ic.commitText(out, 1)
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun onSpace() {
         val ic = currentInputConnection ?: return
         clearSwipeMode()
         val now = SystemClock.uptimeMillis()
-        val before = fetchBefore(96)
+        var before = fetchBefore(96)
 
         // Double-tap space inserts a period and a space, then re-arms auto caps.
         if (prefs.doubleSpacePeriod && lastKeyWasSpace && now - lastSpaceTap < 470L && before.endsWith(" ")) {
@@ -348,6 +504,8 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
             return
         }
 
+        applyWordCorrections(ic, before)
+        before = fetchBefore(96)
         learnWordFrom(before)
         ic.commitText(" ", 1)
         lastKeyWasSpace = true
@@ -366,7 +524,11 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     fun commitSwipe(path: String) {
         val ic = currentInputConnection ?: return
         val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
-        val candidates = SuggestionEngine.resolveSwipeCandidates(path, userWords, 3)
+        var candidates = SuggestionEngine.resolveSwipeCandidates(path, userWords, 3)
+        if (prefs.offensiveFilter) {
+            val clean = candidates.filter { !Corrections.containsOffensive(it) }
+            if (clean.isNotEmpty()) candidates = clean
+        }
         if (candidates.isEmpty()) return
         // The first crossed letter is already in the editor; an uppercase one means the swipe
         // started with Shift (AUTO/ONCE), so capitalise every candidate the same way.
@@ -461,6 +623,8 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     private fun onEnter() {
         val ic = currentInputConnection ?: return
         clearSwipeMode()
+        applyWordCorrections(ic, fetchBefore(96))
+        learnWordFrom(fetchBefore(96))
         val info = currentInputEditorInfo
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: 0
         val noAction = (info?.imeOptions?.and(EditorInfo.IME_FLAG_NO_ENTER_ACTION) ?: 0) != 0
@@ -503,21 +667,58 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     }
 
     private fun refreshSuggestionsFrom(before: String) {
-        likelyLetters = SuggestionEngine.likelyNextLetters(before.takeLast(96))
-        if (!prefs.suggestions) {
+        val screen = before.takeLast(96)
+        likelyLetters = SuggestionEngine.likelyNextLetters(screen)
+        if (!prefs.suggestions || appProfile.hideSuggestions) {
             suggestions = emptyList()
             keyboardView?.onSuggestionsChanged()
             return
         }
-        val context = SuggestionEngine.context(before.takeLast(96))
+        val context = SuggestionEngine.context(screen)
         val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
-        suggestions = SuggestionEngine.suggest(
-            prefixRaw = context.prefix,
-            previousRaw = context.previous,
-            userWords = userWords,
-            capitalize = isShiftActive()
-        )
+        val cap = isShiftActive()
+        val out = LinkedHashSet<String>()
+
+        // Contact names come first when the user enabled them and granted permission.
+        if (prefs.contactSuggestions && context.prefix.isNotEmpty() && ContactReader.hasPermission(this)) {
+            maybeLoadContacts()
+            out.addAll(ContactSuggestions.suggest(context.prefix, contacts, 2, cap))
+        }
+
+        if (prefs.wordSuggestions) {
+            if (context.prefix.isNotEmpty()) {
+                // Spell check: offer close fixes before ordinary prefix completions.
+                if (prefs.spellCheck) {
+                    for (fix in Corrections.suggestCorrections(context.prefix, userWords, 2)) {
+                        out.add(Corrections.matchCase(context.prefix, fix))
+                    }
+                }
+                out.addAll(SuggestionEngine.suggest(context.prefix, context.previous, userWords, cap, 3))
+            } else if (prefs.nextWordSuggestions) {
+                out.addAll(SuggestionEngine.suggest("", context.previous, userWords, cap, 3))
+            }
+        }
+        if (prefs.offensiveFilter) {
+            out.removeAll { Corrections.containsOffensive(it) }
+        }
+        suggestions = out.take(3)
         keyboardView?.onSuggestionsChanged()
+    }
+
+    /** Loads contact names once, on a background thread, after permission is granted. */
+    private fun maybeLoadContacts() {
+        if (!prefs.contactSuggestions || contactsLoading || contacts.isNotEmpty()) return
+        if (!ContactReader.hasPermission(this)) return
+        contactsLoading = true
+        val app = applicationContext
+        ioExecutor.execute {
+            val loaded = runCatching { ContactReader.load(app) }.getOrDefault(emptyList())
+            mainHandler.post {
+                contacts = loaded
+                contactsLoading = false
+                if (keyboardView != null) refreshSuggestions()
+            }
+        }
     }
 
     fun applySuggestion(index: Int) {
@@ -526,11 +727,12 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         clearSwipeMode()
         val before = fetchBefore(96)
         val context = SuggestionEngine.context(before)
+        // Replace the whole typed prefix (including any partially typed word).
         if (context.prefix.isNotEmpty()) {
             ic.deleteSurroundingText(context.prefix.length, 0)
         }
         ic.commitText("$word ", 1)
-        if (!prefs.incognito) prefs.addUserWord(word)
+        if (!prefs.incognito && !appProfile.disableLearning) prefs.addUserWord(word)
         // The suggestion already committed a trailing space, so the next space tap can finish a double-space period.
         lastKeyWasSpace = true
         lastSpaceTap = SystemClock.uptimeMillis()
@@ -562,6 +764,52 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         refreshSuggestionsFrom(before)
     }
 
+    /** Commits a clip from the vault: text is inserted, images are shared with the app. */
+    fun commitClipItem(clip: Clip) {
+        if (clip.isImage) {
+            commitImageClip(clip)
+        } else {
+            commitClip(clip.text)
+        }
+    }
+
+    private fun commitImageClip(clip: Clip) {
+        val path = clip.imagePath ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val mime = clip.mime.ifEmpty { "image/*" }
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull()
+        val ic = currentInputConnection
+        if (uri != null && ic != null) {
+            val committed = runCatching {
+                val info = InputContentInfoCompat(uri, ClipDescription("Lumen image", arrayOf(mime)), null)
+                InputConnectionCompat.commitContent(
+                    ic,
+                    currentInputEditorInfo,
+                    info,
+                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                    null
+                )
+            }.getOrDefault(false)
+            if (committed) {
+                clearSwipeMode()
+                lastKeyWasSpace = false
+                return
+            }
+        }
+        // Fallback: put the image back on the system clipboard so the user can paste it.
+        if (uri != null) {
+            suppressClipCapture = 2
+            runCatching {
+                clipboardManager?.setPrimaryClip(ClipData.newUri(contentResolver, "Lumen clip", uri))
+            }
+            mainHandler.postDelayed({ suppressClipCapture = 0 }, 600L)
+            Toast.makeText(this, "Image copied to clipboard — paste it in the app", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun commitPhrase(phrase: String) {
         val ic = currentInputConnection ?: return
         clearSwipeMode()
@@ -576,22 +824,58 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun toggleClipPin(clip: Clip) {
         clipStore.togglePin(clip)
+        refreshLiveClip()
         keyboardView?.onClipsChanged()
     }
 
     fun removeClip(clip: Clip) {
         clipStore.remove(clip)
+        refreshLiveClip()
         keyboardView?.onClipsChanged()
     }
 
+    private fun refreshLiveClip() {
+        liveClip = if (prefs.clipHistory && prefs.clipSuggestions && !prefs.incognito) {
+            clipStore.all(prefs.clipExpiryMinutes).firstOrNull { it.isImage || it.text.isNotEmpty() }
+        } else {
+            null
+        }
+        keyboardView?.onSuggestionsChanged()
+    }
+
     override fun onPrimaryClipChanged() {
-        if (prefs.incognito) return
+        if (prefs.incognito || !prefs.clipHistory) return
+        if (suppressClipCapture > 0) return
         val manager = clipboardManager ?: return
         val clip = manager.primaryClip ?: return
         if (clip.itemCount == 0) return
-        val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim() ?: return
+        // The system flags clips copied from password fields / password managers.
+        val description = clip.description
+        val extras = description.extras
+        if (extras != null && extras.getBoolean(SENSITIVE_CLIP_EXTRA, false)) return
+        val label = description.label?.toString()
+        val screenshot = ClipDetector.isScreenshotLabel(label)
+        val item = clip.getItemAt(0)
+        val uri = item.uri
+        val mime = description.getMimeType(0)
+        if (uri != null && mime.startsWith("image/")) {
+            if (!prefs.clipScreenshots) return
+            val app = contentResolver
+            ioExecutor.execute {
+                val ok = clipStore.captureImage(app, uri, mime, screenshot)
+                if (ok) {
+                    mainHandler.post {
+                        refreshLiveClip()
+                        keyboardView?.onClipsChanged()
+                    }
+                }
+            }
+            return
+        }
+        val text = item.coerceToText(this)?.toString()?.trim() ?: return
         if (text.isEmpty()) return
-        if (clipStore.capture(text)) {
+        if (clipStore.capture(text, prefs.clipDetectInfo)) {
+            refreshLiveClip()
             keyboardView?.onClipsChanged()
         }
     }
@@ -655,7 +939,8 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     }
 
     companion object {
-        private val WORD_TAIL = Regex("([A-Za-z']{3,})$")
+        private val WORD_TAIL = Regex("([A-Za-z']+)$")
+        private const val SENSITIVE_CLIP_EXTRA = "android.content.extra.IS_SENSITIVE"
     }
 
 }

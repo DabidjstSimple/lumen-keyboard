@@ -4,4 +4,5 @@
     <color name="accent">#7C5CFF</color>
     <color name="accent_cyan">#2EE6FF</color>
     <color name="icon_bg">#070A18</color>
+    <color name="icon_bg_alt">#0B1022</color>
 </resources>

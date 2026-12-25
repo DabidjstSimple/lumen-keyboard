@@ -15,7 +15,10 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -242,6 +245,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private var gemShader: LinearGradient? = null
     private val popupTextPaint = textPaint(Color.WHITE, 24f, LumenType.bold, Paint.Align.CENTER)
     private val clipIconPaint = strokePaint(Color.WHITE, 2f)
+    /** Decoded thumbnails for image clips, keyed by file path. */
+    private val clipBitmaps = HashMap<String, Bitmap?>()
+    /** Font mapping cache for the key-font setting, cleared when config reloads. */
+    private val fontCache = HashMap<Typeface, Typeface>()
+    private val vibrator: Vibrator? = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     private val repeatBackspace = object : Runnable {
         override fun run() {
@@ -268,6 +276,20 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     /** Multiplier applied to key label text size. */
     private fun textScale(): Float = config.keyTextSize / 100f
+
+    /** Applies the chosen key font (system / rounded / serif / monospace) to a typeface. */
+    private fun keyTypeface(base: Typeface): Typeface {
+        if (config.keyFont == 0) return base
+        return fontCache.getOrPut(base) {
+            val family = when (config.keyFont) {
+                1 -> "sans-serif-rounded"
+                2 -> "serif"
+                3 -> "monospace"
+                else -> return@getOrPut base
+            }
+            runCatching { Typeface.create(family, base.style) }.getOrDefault(base)
+        }
+    }
 
     /** Rebuild the pure-geometry hit boxes whenever the key layout changes. */
     private fun rebuildHitBoxes() {
@@ -319,6 +341,8 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         }
         clearPressedState()
         pressAnims.clear()
+        fontCache.clear()
+        clipBitmaps.clear()
         rebuildPaints()
         recompute()
         invalidate()
@@ -412,6 +436,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         invalidate()
     }
 
+    /** Called after an apostrophe so the symbol layer can jump back to the letters. */
+    fun returnToLetters() {
+        if (symbols) showLetters()
+    }
+
     fun onSuggestionsChanged() {
         suggestionsTime = SystemClock.uptimeMillis()
         invalidate()
@@ -419,6 +448,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     fun onClipsChanged() {
         if (panel == Panel.CLIP) {
+            clipBitmaps.clear()
             recompute()
         }
         invalidate()
@@ -521,7 +551,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             stripRect.setEmpty()
             rowsTop = headerBottom + dp(6f) * if (compact) 0.7f else 1f
         }
-        val rows = Layouts.rows(symbols, config.numberRow, config.iosLayout, landscape, symbolPage)
+        val rows = Layouts.rows(
+            symbols, config.numberRow, config.iosLayout, landscape, symbolPage,
+            emojiKey = config.emojiKey,
+            commaKey = config.commaKey,
+            periodKey = config.periodKey,
+            languageKey = config.languageSwitchKey
+        )
 
         // Fit the key rows to the vertical space actually available between the top of the
         // grid and the bottom of the keyboard. This makes the bottom row sit right above the
@@ -640,8 +676,9 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
         // Clipboard hits
         clipHits.clear()
-        if (panel == Panel.CLIP && !config.incognito) {
-            val clips = service.clipStore.all().take(CLIP_VISIBLE)
+        if (panel == Panel.CLIP && !config.incognito && config.clipHistory) {
+            clipBitmaps.clear()
+            val clips = service.clipStore.all(config.clipExpiryMinutes).take(CLIP_VISIBLE)
             if (clips.isNotEmpty()) {
                 val gap = dp(6f)
                 val itemH = (panelRect.height() - gap * (CLIP_VISIBLE - 1)) / CLIP_VISIBLE
@@ -1356,7 +1393,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val shiftOn = shiftActive
         val isFnKey = key.type == KeyType.SHIFT || key.type == KeyType.BACKSPACE ||
             key.type == KeyType.MODE_NUM || key.type == KeyType.MODE_ABC ||
-            key.type == KeyType.MODE_SYMPAGE
+            key.type == KeyType.MODE_SYMPAGE || key.type == KeyType.LANGUAGE
         val accentFill = if (ios) {
             key.type == KeyType.ENTER && enterLabel != "ENTER"
         } else {
@@ -1510,7 +1547,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 } else {
                     var size = sp((if (ios) 13f else 12.5f) * textScale())
                     keyTextPaint.textSize = size
-                    keyTextPaint.typeface = if (ios) LumenType.medium else LumenType.bold
+                    keyTextPaint.typeface = keyTypeface(if (ios) LumenType.medium else LumenType.bold)
                     keyTextPaint.color = fg.withAlphaF(entryAlpha)
                     keyTextPaint.letterSpacing = 0.04f
                     while (size > sp(9f) && keyTextPaint.measureText(enterLabel) > rect.width() - dp(7f)) {
@@ -1541,9 +1578,21 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             }
             KeyType.MODE_NUM, KeyType.MODE_ABC, KeyType.MODE_SYMPAGE -> {
                 keyTextPaint.textSize = sp((if (ios) 15.5f else 12.5f) * textScale())
-                keyTextPaint.typeface = if (ios) LumenType.regular else LumenType.bold
+                keyTextPaint.typeface = keyTypeface(if (ios) LumenType.regular else LumenType.bold)
                 keyTextPaint.color = fg.withAlphaF(entryAlpha)
                 drawCenteredText(canvas, key.label, keyTextPaint, cx, cy, fit = false)
+            }
+            KeyType.LANGUAGE -> {
+                // Globe icon: switch to the next keyboard on the phone.
+                keyIconPaint.strokeWidth = dp(1.7f)
+                keyIconPaint.color = fg.withAlphaF(entryAlpha)
+                keyIconPaint.strokeCap = Paint.Cap.ROUND
+                keyIconPaint.strokeJoin = Paint.Join.ROUND
+                val r = min(rect.height() * 0.27f, dp(10.5f))
+                canvas.drawCircle(cx, cy, r, keyIconPaint)
+                tmpRect.set(cx - r * 0.48f, cy - r, cx + r * 0.48f, cy + r)
+                canvas.drawOval(tmpRect, keyIconPaint)
+                canvas.drawLine(cx - r, cy, cx + r, cy, keyIconPaint)
             }
             KeyType.EMOJI -> {
                 // iOS-style smiley key
@@ -1573,11 +1622,11 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                     key.label
                 }
                 keyTextPaint.textSize = size
-                keyTextPaint.typeface = when {
+                keyTextPaint.typeface = keyTypeface(when {
                     ios && single -> LumenType.regular
                     single -> LumenType.medium
                     else -> LumenType.bold
-                }
+                })
                 keyTextPaint.color = fg.withAlphaF(entryAlpha)
                 drawCenteredText(canvas, shown, keyTextPaint, cx, cy + dp(if (ios) 0f else 0.4f), fit = false)
             }
@@ -1680,10 +1729,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val lk = variantLk ?: return emptyList()
         val n = variantChars.length
         if (n <= 1) return emptyList()
-        val cellW = dp(42f)
+        val maxFanW = (contentWidth - dp(8f)).coerceAtLeast(dp(80f))
+        val cellW = min(dp(42f), maxFanW / n)
         val totalW = cellW * n
         val keyCx = lk.rect.centerX()
-        val left = keyCx - totalW / 2f
+        val minLeft = contentLeft + dp(4f)
+        val maxLeft = contentLeft + contentWidth - totalW - dp(4f)
+        val left = (keyCx - totalW / 2f).coerceIn(minLeft, max(minLeft, maxLeft))
         val top = lk.rect.top - dp(58f)
         val bottom = lk.rect.top - dp(5f)
         return List(n) { i -> RectF(left + i * cellW, top, left + (i + 1) * cellW, bottom) }
@@ -1721,7 +1773,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             keyPaint.alpha = 255
 
             popupTextPaint.textSize = sp(20f * textScale())
-            popupTextPaint.typeface = if (ios) LumenType.regular else LumenType.medium
+            popupTextPaint.typeface = keyTypeface(if (ios) LumenType.regular else LumenType.medium)
             popupTextPaint.color = if (selected) {
                 if (ios) (if (theme.isLight) Color.WHITE else Color.WHITE) else theme.accent.onColor()
             } else theme.keyText
@@ -1783,7 +1835,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         val rows = 5
         val cellW = emojiGridRect.width() / cols
         val cellH = emojiGridRect.height() / rows
-        val size = min(cellW, cellH) * 0.72f
+        val size = min(cellW, cellH) * 0.72f * (config.emojiSize / 100f)
         emojiPaint.textSize = size
         emojiPaint.typeface = Typeface.DEFAULT
         val pageSize = cols * rows
@@ -1892,6 +1944,10 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             drawEmptyState(canvas, "clip", "Vault paused in Incognito", "Clipboard capture and history are hidden while private mode is on.")
             return
         }
+        if (!config.clipHistory) {
+            drawEmptyState(canvas, "clip", "Clipboard history is off", "Turn it on in Theme Studio → Clipboard to keep recent copies in the vault.")
+            return
+        }
         if (clipHits.isEmpty()) {
             drawEmptyState(canvas, "clip", "Your Clip Vault is empty", "Copy text in any app and it will land here, ready to paste.")
             return
@@ -1922,7 +1978,28 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             miscTextPaint.typeface = LumenType.regular
             miscTextPaint.letterSpacing = 0f
             miscTextPaint.color = theme.keyText.withAlphaF(0.93f * appear)
-            drawTextInRect(canvas, hit.clip.text.replace("\n", " "), miscTextPaint, textRect, horizontalPadding = 0f)
+            if (hit.clip.isImage) {
+                val bmp = clipBitmap(hit.clip.imagePath)
+                if (bmp != null) {
+                    val pad = dp(5f)
+                    val area = RectF(hit.card.left + dp(14f), hit.card.top + pad, hit.pin.left - dp(6f), hit.card.bottom - pad)
+                    val scale = min(area.width() / bmp.width, area.height() / bmp.height)
+                    val dw = bmp.width * scale
+                    val dh = bmp.height * scale
+                    tmpRect.set(area.centerX() - dw / 2f, area.centerY() - dh / 2f, area.centerX() + dw / 2f, area.centerY() + dh / 2f)
+                    val save = canvas.save()
+                    val clipPath = Path()
+                    clipPath.addRoundRect(tmpRect, dp(8f), dp(8f), Path.Direction.CW)
+                    canvas.clipPath(clipPath)
+                    canvas.drawBitmap(bmp, null, tmpRect, bgScalePaint)
+                    canvas.restoreToCount(save)
+                } else {
+                    drawTextInRect(canvas, hit.clip.displayText(), miscTextPaint, textRect, horizontalPadding = 0f)
+                }
+            } else {
+                val shown = if (config.clipDetectInfo) hit.clip.displayText() else hit.clip.text
+                drawTextInRect(canvas, shown.replace("\n", " "), miscTextPaint, textRect, horizontalPadding = 0f)
+            }
 
             // Pin button
             drawPinIcon(canvas, hit.pin.centerX(), hit.pin.centerY(), hit.clip.pinned, (if (hit.clip.pinned) theme.accent else theme.keyTextMuted).withAlphaF(appear))
@@ -1930,6 +2007,23 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             drawTrashIcon(canvas, hit.delete.centerX(), hit.delete.centerY(), theme.keyTextMuted.withAlphaF(appear))
             canvas.restore()
         }
+    }
+
+    /** Lazily decodes an image clip into a small thumbnail (max ~480px side). */
+    private fun clipBitmap(path: String?): Bitmap? {
+        if (path == null) return null
+        if (clipBitmaps.containsKey(path)) return clipBitmaps[path]
+        val bmp = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            val maxSide = max(bounds.outWidth, bounds.outHeight)
+            while (maxSide > 0 && maxSide / sample > 480) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)
+        }.getOrNull()
+        clipBitmaps[path] = bmp
+        return bmp
     }
 
     private fun drawPhrasePanel(canvas: Canvas, now: Long) {
@@ -2440,6 +2534,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         KeyType.MODE_ABC -> "ABC"
         KeyType.MODE_SYMPAGE -> "#+="
         KeyType.EMOJI -> "☺"
+        KeyType.LANGUAGE -> "🌐"
         KeyType.SPACER -> ""
     }
 
@@ -2478,7 +2573,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
      */
     private fun startLongPressAction(p: Pointer, lk: LaidKey, now: Long): Boolean {
         val label = lk.key.label
-        val variants = if (label.length == 1) Accents.variantsFor(label[0]) else null
+        val variants = if (label.length == 1) {
+            if (label[0].isLetter()) {
+                KeyAlternates.variantsFor(label[0], config.longPressSymbols)
+            } else {
+                Accents.variantsFor(label[0])
+            }
+        } else null
         if (variants != null && variants.length > 1) {
             p.variantActive = true
             p.variantLk = lk
@@ -2506,6 +2607,31 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (p.swipeStarted) addSwipeTrailPoint(x, y, now)
 
         if (p.done) return
+
+        // Flick down on a letter for its digit/symbol alternate.
+        if (!p.variantActive && p.kind == PKind.KEY && config.flickDownSymbols) {
+            val fk = p.key
+            if (fk != null && fk.key.type == KeyType.CHAR && fk.key.label.length == 1 && fk.key.label[0].isLetter() &&
+                p.swipe.length <= 1
+            ) {
+                val threshold = dp(KeyAlternates.flickThresholdDp(config.flickSensitivity))
+                if (dy > threshold && dy > abs(dx) * 1.5f && abs(dx) < dp(26f)) {
+                    val alt = KeyAlternates.alternateFor(fk.key.label[0])
+                    if (alt != null) {
+                        cancelLongPress(p)
+                        service.replaceLastCharacter(alt.toString())
+                        recordRegistered(alt.toString())
+                        feedback(ClickKind.LETTER)
+                        p.done = true
+                        p.swipeEligible = false
+                        releaseKeyVisual(p, fk.key.id, now)
+                        syncVisuals()
+                        invalidate()
+                        return
+                    }
+                }
+            }
+        }
 
         // Accent fan: slide horizontally over the bubbles to pick a variant.
         if (p.variantActive) {
@@ -2796,7 +2922,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                     }
                     hit.card.contains(x, y) -> {
                         feedback()
-                        service.commitClip(hit.clip.text)
+                        service.commitClipItem(hit.clip)
                         closePanelAndReturn()
                     }
                 }
@@ -3005,11 +3131,25 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     private fun feedback(kind: ClickKind = ClickKind.SPECIAL) {
         if (config.haptics) {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            if (!playHaptic(config.hapticStrength)) {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
         }
         if (config.sound) {
             service.playKeySound(kind)
         }
+    }
+
+    /** Short vibration scaled by the user's strength setting (0..100). */
+    private fun playHaptic(strength: Int): Boolean {
+        val v = vibrator ?: return false
+        return runCatching {
+            if (!v.hasVibrator()) return@runCatching false
+            val amp = (strength * 255 / 100).coerceIn(1, 255)
+            val ms = (8 + strength * 0.07f).toLong().coerceIn(8L, 18L)
+            v.vibrate(VibrationEffect.createOneShot(ms, amp))
+            true
+        }.getOrDefault(false)
     }
 
     /** Maps a laid-out key to the recorded click that the iPhone keyboard plays for it. */

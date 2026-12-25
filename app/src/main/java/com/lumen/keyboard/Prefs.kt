@@ -592,6 +592,13 @@ class Prefs(context: Context) {
         const val DEFAULT_LONG_PRESS_MS = 300
         const val MIN_LONG_PRESS_MS = 200
         const val MAX_LONG_PRESS_MS = 700
+        const val DEFAULT_RADIUS = 9
+        const val DEFAULT_KEY_HEIGHT = 48
+        const val DEFAULT_KEY_GAP = 6
+        const val DEFAULT_ROW_GAP = 10
+        const val DEFAULT_SIDE_MARGIN = 3
+        const val DEFAULT_TEXT_SIZE = 100
+        const val DEFAULT_HITBOX = 0
         const val MIN_EMOJI_SIZE = 80
         const val MAX_EMOJI_SIZE = 140
         const val DEFAULT_EMOJI_SIZE = 100

@@ -34,6 +34,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        // Keep the launcher icon alias in sync with the saved setting.
+        runCatching { AppIconSwitcher.apply(this, prefs.altAppIcon) }
         window.statusBarColor = 0xFF070A18.toInt()
         window.navigationBarColor = 0xFF080B18.toInt()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

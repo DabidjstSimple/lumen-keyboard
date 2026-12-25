@@ -12,7 +12,9 @@ enum class KeyType {
     EMOJI,
     SPACE,
     ENTER,
-    SPACER
+    SPACER,
+    /** Globe key: switches to the next keyboard installed on the phone. */
+    LANGUAGE
 }
 
 data class Key(
@@ -80,29 +82,41 @@ object Layouts {
             Key("backspace", "backspace", KeyType.BACKSPACE, weight = 1.5f)
     )
 
-    /** Portrait bottom row: ?123, emoji, comma, space, period, return.
-     *  Weights sum to exactly 10 so this row shares the same 10-column grid as every
-     *  other row; otherwise its keys render wider and break vertical alignment. */
-    private val iosLetterRow4: KeyRow = KeyRow(
-        listOf(
-            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.35f),
-            Key("emoji", "emoji", KeyType.EMOJI, weight = 1.05f),
-            char("comma", ",", ",", 0.95f),
-            Key("space", "space", KeyType.SPACE, weight = 3.95f),
-            char("period", ".", ".", 0.95f),
-            Key("enter", "ENTER", KeyType.ENTER, weight = 1.75f)
-        )
-    )
-
-    private val letterRow4: KeyRow = KeyRow(
-        listOf(
-            Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.45f),
-            char("comma", ",", ",", 0.95f),
-            Key("space", "space", KeyType.SPACE, weight = 5.1f),
-            char("period", ".", ".", 0.95f),
-            Key("enter", "ENTER", KeyType.ENTER, weight = 1.55f)
-        )
-    )
+    /**
+     * Portrait bottom row: ?123, [emoji], [globe], [comma], space, [period], return.
+     * Weights always sum to exactly 10 so this row shares the same 10-column grid as every
+     * other row; the spacebar absorbs whatever width the optional keys leave free.
+     * With every option on (iOS), the layout is identical to the classic Lumen bottom row.
+     */
+    private fun bottomRow(
+        ios: Boolean,
+        emojiKey: Boolean,
+        commaKey: Boolean,
+        periodKey: Boolean,
+        languageKey: Boolean
+    ): KeyRow {
+        val keys = ArrayList<Key>()
+        if (ios) {
+            keys.add(Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.35f))
+            if (emojiKey) keys.add(Key("emoji", "emoji", KeyType.EMOJI, weight = 1.05f))
+            if (languageKey) keys.add(Key("lang", "lang", KeyType.LANGUAGE, weight = 1.0f))
+            if (commaKey) keys.add(char("comma", ",", ",", 0.95f))
+            if (periodKey) keys.add(char("period", ".", ".", 0.95f))
+            keys.add(Key("enter", "ENTER", KeyType.ENTER, weight = 1.75f))
+        } else {
+            keys.add(Key("mode_num", "?123", KeyType.MODE_NUM, weight = 1.45f))
+            if (emojiKey) keys.add(Key("emoji", "emoji", KeyType.EMOJI, weight = 0.95f))
+            if (languageKey) keys.add(Key("lang", "lang", KeyType.LANGUAGE, weight = 0.95f))
+            if (commaKey) keys.add(char("comma", ",", ",", 0.95f))
+            if (periodKey) keys.add(char("period", ".", ".", 0.95f))
+            keys.add(Key("enter", "ENTER", KeyType.ENTER, weight = 1.55f))
+        }
+        val others = keys.sumOf { it.weight.toDouble() }.toFloat()
+        val spaceWeight = (10f - others).coerceAtLeast(2.5f)
+        val enterIndex = keys.indexOfLast { it.id == "enter" }
+        keys.add(enterIndex, Key("space", "space", KeyType.SPACE, weight = spaceWeight))
+        return KeyRow(keys)
+    }
 
     // ---------------------------------------------------------------------------------------------
     // Symbol pages. Every page has the SAME number of rows as the letter keyboard, so switching
@@ -161,13 +175,20 @@ object Layouts {
      * and landscape punctuation row each add exactly one row to every layer.
      *
      * @param symbolPage 0 = numbers / common symbols, 1 = the "second slide" of extra symbols.
+     * @param emojiKey show the emoji key in the bottom row.
+     * @param commaKey / @param periodKey show the comma / period shortcut keys.
+     * @param languageKey show the globe (keyboard switcher) key.
      */
     fun rows(
         symbols: Boolean,
         numberRowEnabled: Boolean,
         iosLayout: Boolean = true,
         landscape: Boolean = false,
-        symbolPage: Int = 0
+        symbolPage: Int = 0,
+        emojiKey: Boolean = true,
+        commaKey: Boolean = true,
+        periodKey: Boolean = true,
+        languageKey: Boolean = false
     ): List<KeyRow> {
         val gridRows = (if (numberRowEnabled) 4 else 3) + (if (iosLayout && landscape) 1 else 0)
         if (symbols) {
@@ -183,7 +204,7 @@ object Layouts {
             add(letterRow1)
             add(letterRow2)
             add(letterRow3)
-            add(if (iosLayout) iosLetterRow4 else letterRow4)
+            add(bottomRow(iosLayout, emojiKey, commaKey, periodKey, languageKey))
         }
     }
 

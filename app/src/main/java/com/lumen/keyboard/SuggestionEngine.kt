@@ -233,4 +233,99 @@ object SuggestionEngine {
         score += lenPenalty.coerceAtLeast(0f) * 0.15f
         return score.coerceIn(0f, 1f)
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Spell check helpers
+    // ---------------------------------------------------------------------------------------------
+
+    private val WORD_INDEX: Map<String, Int> by lazy {
+        val map = HashMap<String, Int>()
+        WORDS.forEachIndexed { i, w -> if (!map.containsKey(w)) map[w] = i }
+        map
+    }
+
+    /** True when the word is in the built-in dictionary or the user's learned words. */
+    fun isKnownWord(word: String, userWords: List<String>): Boolean {
+        val w = word.lowercase(Locale.US)
+        if (w.isEmpty()) return true
+        if (WORD_INDEX.containsKey(w)) return true
+        return userWords.any { it.lowercase(Locale.US) == w }
+    }
+
+    /** True when some known word starts with [prefix] and is longer ("hel" -> "hello"). */
+    fun hasPrefixMatch(prefix: String, userWords: List<String>): Boolean {
+        val p = prefix.lowercase(Locale.US)
+        if (p.isEmpty()) return false
+        for (w in WORDS) if (w.length > p.length && w.startsWith(p)) return true
+        for (w in userWords) {
+            val c = w.lowercase(Locale.US)
+            if (c.length > p.length && c.startsWith(p)) return true
+        }
+        return false
+    }
+
+    /**
+     * Closest dictionary/user words within [maxDistance] edits (typo distance), best first.
+     * Ties prefer the user's own words and then more common words (earlier in the list).
+     */
+    fun correctCandidates(
+        word: String,
+        userWords: List<String>,
+        maxDistance: Int = 2,
+        limit: Int = 3
+    ): List<String> {
+        val w = word.lowercase(Locale.US)
+        if (w.isEmpty() || maxDistance < 1) return emptyList()
+        val userSet = userWords.map { it.lowercase(Locale.US) }.toHashSet()
+        val pool = LinkedHashSet<String>()
+        pool.addAll(userSet)
+        pool.addAll(WORDS)
+        val scored = ArrayList<Triple<String, Int, Int>>()
+        for (cand in pool) {
+            if (cand.isEmpty() || cand == w) continue
+            if (kotlin.math.abs(cand.length - w.length) > maxDistance) continue
+            val d = editDistance(w, cand, maxDistance)
+            if (d in 1..maxDistance) {
+                val rank = if (cand in userSet) -1 else (WORD_INDEX[cand] ?: WORDS.size)
+                scored.add(Triple(cand, d, rank))
+            }
+        }
+        scored.sortWith(
+            compareBy<Triple<String, Int, Int>> { it.second }
+                .thenBy { it.third }
+                .thenBy { kotlin.math.abs(it.first.length - w.length) }
+                .thenBy { it.first }
+        )
+        return scored.take(limit).map { it.first }
+    }
+
+    /**
+     * Optimal-string-alignment edit distance: insert, delete, substitute and swap two
+     * adjacent letters ("teh" -> "the" is distance 1). Stops early past [max].
+     */
+    internal fun editDistance(a: String, b: String, max: Int = Int.MAX_VALUE): Int {
+        val n = a.length
+        val m = b.length
+        if (kotlin.math.abs(n - m) > max) return max + 1
+        var prev2 = IntArray(m + 1) { it }
+        var prev = IntArray(m + 1) { it }
+        var cur = IntArray(m + 1)
+        for (i in 1..n) {
+            cur[0] = i
+            val ai = a[i - 1]
+            for (j in 1..m) {
+                val cost = if (ai == b[j - 1]) 0 else 1
+                var v = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                if (i > 1 && j > 1 && ai == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    v = minOf(v, prev2[j - 2] + 1)
+                }
+                cur[j] = v
+            }
+            val tmp = prev2
+            prev2 = prev
+            prev = cur
+            cur = tmp
+        }
+        return prev[m]
+    }
 }
