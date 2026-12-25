@@ -8,7 +8,7 @@ A fluid, local-first Android keyboard with an iOS-clean keycap mode, real iPhone
 
 > **Try the interactive preview:** open [`preview/index.html`](preview/index.html) in any modern browser. It is a single self-contained file with no network requests.
 >
-> **Install the APK:** [`dist/lumen-keyboard-v1.6.0-debug.apk`](dist/lumen-keyboard-v1.4.0-debug.apk) (4.0 MB, debug-signed).
+> **Install the APK:** [`dist/lumen-keyboard-v1.6.0-debug.apk`](dist/lumen-keyboard-v1.6.0-debug.apk) (4.0 MB, debug-signed).
 
 ---
 
