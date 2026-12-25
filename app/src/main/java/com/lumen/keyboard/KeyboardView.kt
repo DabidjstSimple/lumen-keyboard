@@ -18,6 +18,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -106,18 +107,54 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private val tmpRect = RectF()
     private val tmpRect2 = RectF()
 
-    // Swipe typing: letters crossed in one continuous drag, committed as a word on release.
-    private var swipePointerId = -1
-    private val swipeLetters = StringBuilder()
-    private var swipeStartX = 0f
-    private var swipeStartY = 0f
-    private var swiping = false
-    private var lastSwipeKeyId = ""
+    private enum class PKind { NONE, KEY, TOOL, TAB, SUGGESTION, EMOJI_TAB, EMOJI, CLIP, PHRASE }
 
-    // Interaction state
-    private var activePointerId = -1
-    /** Per-pointer key tracking so two thumbs typing at once never drop a keypress. */
-    private val pointerPresses = HashMap<Int, LaidKey>()
+    /**
+     * All gesture state for one finger, tracked strictly by pointer ID. Two thumbs never share
+     * a target, a swipe path, a long-press timer or a visual press.
+     */
+    private inner class Pointer(val id: Int, val downX: Float, val downY: Float, val downTime: Long) {
+        var x = downX
+        var y = downY
+        var moved = 0f
+        var kind = PKind.NONE
+        var key: LaidKey? = null
+        var toolId: String? = null
+        var suggestionIndex = -1
+        var emojiTab = -1
+        var emojiIndex = -1
+        var clip: ClipHit? = null
+        var phraseIndex = -1
+        /** True once this pointer can no longer fire a new action. */
+        var done = false
+        var swipeEligible = false
+        var swipeStarted = false
+        val swipe = StringBuilder()
+        var lastSwipeKeyId = ""
+        var variantActive = false
+        var variantChars = ""
+        var variantBaseIndex = 0
+        var variantSelected = 0
+        var variantLk: LaidKey? = null
+        var variantStart = 0L
+        var scrubbing = false
+        var spacePending = false
+        var backspaceRepeat = false
+        var longPress: Runnable? = null
+        val pressedIds = ArrayList<String>()
+    }
+
+    // Swipe typing: only one pointer at a time may own a swipe path.
+    private var swipePointerId = -1
+    /** Active fingers in press order (LinkedHashMap keeps insertion order). */
+    private val pointers = LinkedHashMap<Int, Pointer>()
+    /** Cached hit boxes for the laid-out keys; rebuilt only when the layout changes. */
+    private val hitBoxes = ArrayList<HitBox>()
+    /** Last keys/words registered, shown by the optional debug overlay. */
+    private val registeredKeys = ArrayDeque<String>()
+    private var swipeTouchSlop = 0f
+
+    // Visual state mirrored from the active pointers for drawing.
     private var pressedKey: LaidKey? = null
     private var pressedTool: String? = null
     private var pressedSuggestion: Int = -1
@@ -128,7 +165,6 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private var emojiPageOffset: Int = 0
     private var pressedClip: ClipHit? = null
     private var pressedPhrase: Int = -1
-    private var spaceDownX = 0f
     private var scrubbing = false
     private var scrubOffset = 0
     private var scrubStartTime = 0L
@@ -143,6 +179,9 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     private val variantRect = RectF()
     private val pressAnims = HashMap<String, PressAnim>()
     private val trailPoints = ArrayDeque<TrailPoint>()
+    /** Persistent path drawn while a swipe word is being traced, then faded out briefly. */
+    private val swipeTrail = ArrayList<TrailPoint>()
+    private var swipeTrailEnd = 0L
     private val particles = mutableListOf<Particle>()
     private val shocks = mutableListOf<Shock>()
 
@@ -206,9 +245,12 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
 
     private val repeatBackspace = object : Runnable {
         override fun run() {
-            val pk = pressedKey
-            if (pk?.key?.type == KeyType.BACKSPACE) {
+            val holder = pointers.values.firstOrNull {
+                it.backspaceRepeat && !it.done && it.key?.key?.type == KeyType.BACKSPACE
+            }
+            if (holder != null) {
                 service.onBackspace()
+                recordRegistered("⌫")
                 lastInteraction = SystemClock.uptimeMillis()
                 invalidate()
                 postDelayed(this, 62L)
@@ -227,14 +269,30 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     /** Multiplier applied to key label text size. */
     private fun textScale(): Float = config.keyTextSize / 100f
 
-    /** Find a keyboard key whose expanded hitbox contains (x, y). */
-    private fun findKeyAt(x: Float, y: Float): LaidKey? {
-        val tmp = tmpRect
-        for (lk in laidKeys.reversed()) {
-            hitRect(lk, tmp)
-            if (tmp.contains(x, y)) return lk
+    /** Rebuild the pure-geometry hit boxes whenever the key layout changes. */
+    private fun rebuildHitBoxes() {
+        hitBoxes.clear()
+        for (lk in laidKeys) {
+            val label = lk.key.label
+            val letter = if (lk.key.type == KeyType.CHAR && label.length == 1 && label[0].isLetter()) {
+                label[0].lowercaseChar()
+            } else {
+                '\u0000'
+            }
+            hitBoxes.add(HitBox(lk.rect.left, lk.rect.top, lk.rect.right, lk.rect.bottom, letter))
         }
-        return null
+    }
+
+    /**
+     * Find the key for a touch point. There are no dead gaps: gaps resolve to the nearest key
+     * centre, and ambiguous edge taps prefer the most likely next letter.
+     */
+    private fun findKeyAt(x: Float, y: Float, likelyBias: Boolean = true): LaidKey? {
+        if (laidKeys.isEmpty()) return null
+        if (hitBoxes.size != laidKeys.size) rebuildHitBoxes()
+        val likely = if (likelyBias) service.likelyLetters else emptySet()
+        val idx = HitResolver.find(x, y, hitBoxes, likely, dp(7f), dp(72f))
+        return laidKeys.getOrNull(idx)
     }
 
     init {
@@ -523,6 +581,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (panel == null) {
             layoutRows(rows, rowsTop, laidKeys)
         }
+        rebuildHitBoxes()
 
         // Panel + bottom bar
         val bottom = capH - dp(PAD_BOTTOM) * scale.coerceAtLeast(0.5f)
@@ -856,6 +915,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         drawParticles(canvas, now)
         drawShocks(canvas, now)
         drawScrubPill(canvas, now)
+        if (config.debugOverlay) drawDebugOverlay(canvas, now)
         canvas.restoreToCount(clip)
 
         if (isAttachedToWindow) {
@@ -864,13 +924,16 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
                 hasActivePress(now) ||
                     particles.isNotEmpty() ||
                     trailPoints.isNotEmpty() ||
+                    swipeTrail.isNotEmpty() ||
                     shocks.isNotEmpty() ||
                     now - openTime < 700L ||
                     now - modeChangeTime < 420L ||
                     now - themeChangeTime < 520L ||
                     now - suggestionsTime < 360L ||
                     (config.toolbarVisible && now - lastInteraction < 2200L) ||
-                    scrubbing
+                    scrubbing ||
+                    pointers.isNotEmpty() ||
+                    config.debugOverlay
                 )
             if (busy) postInvalidateOnAnimation() else postInvalidateDelayed(90L)
         }
@@ -1521,35 +1584,14 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
             KeyType.SPACER -> Unit
         }
 
-        // Popup candidate / long-press variants
-        if (allowPopup && anim != null && anim.upTime == 0L && config.popups && config.animation > 0 && key.type == KeyType.CHAR) {
+        // Popup candidate. Long-press actions (accent fan, alternate symbols …) are driven by
+        // a per-pointer timer in the touch handler rather than from the draw pass.
+        if (allowPopup && anim != null && anim.upTime == 0L && config.popups && config.animation > 0 &&
+            key.type == KeyType.CHAR && !variantActive
+        ) {
             val held = now - anim.downTime
-            val single = key.label.length == 1
-            val variants = if (single) Accents.variantsFor(key.label[0]) else null
-            if (variants != null && variants.length > 1) {
-                // Long press (~230 ms) promotes the magnified preview to an accent fan.
-                if (held >= 230L) {
-                    if (!variantActive || variantLk?.key?.id != key.id) {
-                        variantActive = true
-                        variantLk = lk
-                        variantChars = variants
-                        variantBaseIndex = key.label[0].let { c ->
-                            variants.indexOf(c, ignoreCase = true).coerceAtLeast(0)
-                        }
-                        variantSelected = variantBaseIndex
-                        variantStartTime = now
-                        // The base letter was already typed on touch-down; seed the fan on it.
-                        feedback(ClickKind.LETTER)
-                    }
-                    popupCandidate = null
-                } else {
-                    val hold = clamp01(held / 90f)
-                    if (hold > 0.5f) popupCandidate = lk
-                }
-            } else {
-                val hold = clamp01(held / 90f)
-                if (hold > 0.5f) popupCandidate = lk
-            }
+            val hold = clamp01(held / 90f)
+            if (hold > 0.5f) popupCandidate = lk
         }
 
         canvas.restore()
@@ -1999,9 +2041,43 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
     }
 
     private fun drawTrail(canvas: Canvas, now: Long) {
+        // QuickPath-style swipe trail: a clean accent line through the keys the finger has
+        // crossed, kept for the whole gesture and faded out briefly after release.
+        if (swipeTrail.isNotEmpty()) {
+            if (swipeTrailEnd > 0L && now - swipeTrailEnd > SWIPE_TRAIL_FADE_MS) {
+                swipeTrail.clear()
+                swipeTrailEnd = 0L
+            }
+            if (swipeTrail.size >= 2) {
+                val fade = if (swipeTrailEnd > 0L) {
+                    (1f - (now - swipeTrailEnd).toFloat() / SWIPE_TRAIL_FADE_MS).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                trailPaint.style = Paint.Style.STROKE
+                trailPaint.strokeCap = Paint.Cap.ROUND
+                trailPaint.strokeJoin = Paint.Join.ROUND
+                trailPaint.strokeWidth = dp(5f)
+                trailPaint.color = theme.accent.withAlphaF(0.72f * fade)
+                var prevSwipe: TrailPoint? = null
+                for (sp in swipeTrail) {
+                    val pp = prevSwipe
+                    if (pp != null) canvas.drawLine(pp.x, pp.y, sp.x, sp.y, trailPaint)
+                    prevSwipe = sp
+                }
+                trailPaint.strokeWidth = dp(1.8f)
+                trailPaint.color = Color.WHITE.withAlphaF(0.40f * fade)
+                prevSwipe = null
+                for (sp in swipeTrail) {
+                    val pp = prevSwipe
+                    if (pp != null) canvas.drawLine(pp.x, pp.y, sp.x, sp.y, trailPaint)
+                    prevSwipe = sp
+                }
+                trailPaint.style = Paint.Style.FILL
+            }
+        }
         // iOS keyboards have no decorative comet/particles. The only trail kept is a thin,
-        // clean line that appears while the finger slides across keys — that doubles as the
-        // visual feedback for swipe typing (see SwipeGesture).
+        // clean line that appears while the finger slides across keys.
         while (trailPoints.isNotEmpty() && now - trailPoints.first().time > TRAIL_MS) {
             trailPoints.removeFirst()
         }
@@ -2122,47 +2198,111 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         return true
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Debug overlay: touch points + registered keys
+    // ---------------------------------------------------------------------------------------------
+
+    private fun drawDebugOverlay(canvas: Canvas, now: Long) {
+        val boxW = min(width.toFloat() - dp(12f), dp(250f))
+        tmpRect.set(dp(6f), dp(6f), dp(6f) + boxW, dp(6f) + dp(32f))
+        miscFillPaint.color = 0xCC000000.toInt()
+        canvas.drawRoundRect(tmpRect, dp(8f), dp(8f), miscFillPaint)
+        miscTextPaint.textSize = sp(10f)
+        miscTextPaint.typeface = LumenType.medium
+        miscTextPaint.letterSpacing = 0f
+        miscTextPaint.color = 0xFF9CFF9C.toInt()
+        val list = if (registeredKeys.isEmpty()) "—" else registeredKeys.joinToString(" ")
+        drawTextInRect(canvas, "keys: $list", miscTextPaint, tmpRect, horizontalPadding = dp(6f))
+
+        for (p in pointers.values) {
+            val col = 0xFFFF5252.toInt()
+            miscStrokePaint.color = col
+            miscStrokePaint.strokeWidth = dp(2f)
+            canvas.drawCircle(p.x, p.y, dp(18f), miscStrokePaint)
+            miscFillPaint.color = col
+            canvas.drawCircle(p.x, p.y, dp(3f), miscFillPaint)
+            canvas.drawLine(p.downX, p.downY, p.x, p.y, miscStrokePaint)
+            tmpRect.set(p.x + dp(20f), p.y - dp(24f), p.x + dp(118f), p.y - dp(4f))
+            miscFillPaint.color = 0xCC000000.toInt()
+            canvas.drawRoundRect(tmpRect, dp(5f), dp(5f), miscFillPaint)
+            miscTextPaint.textSize = sp(10f)
+            miscTextPaint.color = 0xFFFFFFFF.toInt()
+            val label = "#${p.id} " + (p.key?.key?.label ?: p.toolId ?: "—")
+            drawTextInRect(canvas, label, miscTextPaint, tmpRect, horizontalPadding = dp(4f))
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Touch handling
+    // ---------------------------------------------------------------------------------------------
+
+    private fun touchSlopPx(): Float {
+        if (swipeTouchSlop <= 0f) {
+            swipeTouchSlop = max(dp(8f), ViewConfiguration.get(context).scaledTouchSlop.toFloat())
+        }
+        return swipeTouchSlop
+    }
+
+    private fun recordRegistered(token: String) {
+        if (token.isEmpty()) return
+        registeredKeys.addLast(token)
+        while (registeredKeys.size > 24) registeredKeys.removeFirst()
+    }
+
+    private fun isLetterKey(lk: LaidKey?): Boolean {
+        val key = lk?.key ?: return false
+        return key.type == KeyType.CHAR && key.output.length == 1 && key.output[0].isLetter()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val now = SystemClock.uptimeMillis()
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                activePointerId = event.getPointerId(0)
-                handleDown(event.x, event.y, now, activePointerId)
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                // A second thumb must be able to type at the same time as the first.
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
-                handleDown(event.getX(i), event.getY(i), now, event.getPointerId(i))
+                onPointerDown(event.getPointerId(i), event.getX(i), event.getY(i), now)
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
-                    handleMove(event.getX(i), event.getY(i), now, event.getPointerId(i))
+                    onPointerMove(event.getPointerId(i), event.getX(i), event.getY(i), now)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val i = event.actionIndex.coerceAtMost(event.pointerCount - 1)
-                val id = event.getPointerId(i)
-                handleUp(event.getX(i), event.getY(i), now, id)
-                pointerPresses.remove(id)
-                if (activePointerId == id) activePointerId = -1
+                val i = event.actionIndex
+                onPointerUp(event.getPointerId(i), event.getX(i), event.getY(i), now)
             }
-            MotionEvent.ACTION_CANCEL -> {
-                cancelTouch(now)
-                activePointerId = -1
-            }
+            MotionEvent.ACTION_CANCEL -> onPointerCancel(now)
         }
         return true
     }
 
-    private fun handleDown(x: Float, y: Float, now: Long, pointerId: Int = -1) {
+    private fun onPointerDown(id: Int, x: Float, y: Float, now: Long) {
+        if (pointers.containsKey(id)) return
         lastInteraction = now
         trailPoints.clear()
+        if (pointers.isEmpty()) {
+            swipeTrail.clear()
+            swipeTrailEnd = 0L
+        }
         addTrailPoint(x, y, now)
+
+        // A second finger landing is a hard boundary for every finger already down:
+        // commit/settle their held key immediately, in press order, so two thumbs never
+        // share a swipe, an accent fan or a pending spacebar press.
+        if (pointers.isNotEmpty()) {
+            for (existing in pointers.values.toList()) {
+                commitHeldPointer(existing, now)
+            }
+        }
+
+        val p = Pointer(id, x, y, now)
+        pointers[id] = p
 
         val tool = toolButtons.firstOrNull { it.rect.contains(x, y) }
         if (tool != null) {
-            pressedTool = tool.id
+            p.kind = PKind.TOOL
+            p.toolId = tool.id
             feedback()
+            syncVisuals()
             invalidate()
             return
         }
@@ -2171,45 +2311,57 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (currentPanel != null) {
             if (panelTabs.isNotEmpty() && panelTabs[0].rect.contains(x, y)) {
                 val idx = ((x - panelTabs[0].rect.left) / (panelTabs[0].rect.width() / 4f)).toInt().coerceIn(0, 3)
-                pressedTool = "tab_" + TAB_IDS[idx]
+                p.kind = PKind.TAB
+                p.toolId = "tab_" + TAB_IDS[idx]
                 feedback()
+                syncVisuals()
                 invalidate()
                 return
             }
             val barKey = barKeys.firstOrNull { it.rect.contains(x, y) }
             if (barKey != null) {
-                pressKey(barKey, x, y, now, pointerId)
+                pressKey(p, barKey, x, y, now)
+                syncVisuals()
+                invalidate()
                 return
             }
             when (currentPanel) {
                 Panel.EMOJI -> {
                     val tab = emojiTabAt(x, y)
                     if (tab >= 0) {
-                        pressedEmojiTab = tab
+                        p.kind = PKind.EMOJI_TAB
+                        p.emojiTab = tab
                         feedback()
+                        syncVisuals()
                         invalidate()
                         return
                     }
                     val idx = emojiIndexAt(x, y)
                     if (idx >= 0) {
-                        pressedEmoji = idx
+                        p.kind = PKind.EMOJI
+                        p.emojiIndex = idx
                         feedback()
+                        syncVisuals()
                         invalidate()
                     }
                 }
                 Panel.CLIP -> {
                     val hit = clipHits.firstOrNull { it.card.contains(x, y) }
                     if (hit != null) {
-                        pressedClip = hit
+                        p.kind = PKind.CLIP
+                        p.clip = hit
                         feedback()
+                        syncVisuals()
                         invalidate()
                     }
                 }
                 Panel.PHRASE -> {
                     val idx = phraseRects.indexOfFirst { it.contains(x, y) }
                     if (idx >= 0) {
-                        pressedPhrase = idx
+                        p.kind = PKind.PHRASE
+                        p.phraseIndex = idx
                         feedback()
+                        syncVisuals()
                         invalidate()
                     }
                 }
@@ -2220,363 +2372,549 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         if (stripVisible) {
             val idx = suggestionRects.indexOfFirst { it.contains(x, y) }
             if (idx >= 0) {
-                pressedSuggestion = idx
+                p.kind = PKind.SUGGESTION
+                p.suggestionIndex = idx
+                syncVisuals()
                 invalidate()
                 return
             }
         }
 
         val lk = findKeyAt(x, y) ?: return
-        pressKey(lk, x, y, now, pointerId)
+        pressKey(p, lk, x, y, now)
+        syncVisuals()
+        invalidate()
     }
 
     /**
-     * Register a key press immediately on touch-down. Fast typists lift or move their finger before
-     * the up event can be delivered reliably; committing on down means no keystroke is ever lost.
-     * Space is the one exception: it is committed on release so cursor scrubbing can still cancel it.
+     * Register a key press immediately on touch-down (commit-on-down preserves fast typing).
+     * Space is the exception: it commits on release so cursor scrubbing can cancel it, unless
+     * another finger lands first — then [commitHeldPointer] commits it immediately.
      */
-    private fun pressKey(lk: LaidKey, x: Float, y: Float, now: Long, pointerId: Int) {
-        pressedKey = lk
-        if (pointerId >= 0) pointerPresses[pointerId] = lk
+    private fun pressKey(p: Pointer, lk: LaidKey, x: Float, y: Float, now: Long) {
+        p.kind = PKind.KEY
+        p.key = lk
+        p.moved = 0f
+        if (!p.pressedIds.contains(lk.key.id)) p.pressedIds.add(lk.key.id)
         pressAnims[lk.key.id] = PressAnim(now, x, y)
-        popupCandidate = null
         feedback(clickKindFor(lk.key))
         noteCharacterPress(lk.key, now)
-        spawnParticles(lk.rect.centerX(), lk.rect.centerY(), now)
 
         when {
             lk.key.type == KeyType.BACKSPACE -> {
                 service.onBackspace()
+                recordRegistered("⌫")
+                p.backspaceRepeat = true
                 removeCallbacks(repeatBackspace)
                 postDelayed(repeatBackspace, 420L)
             }
             lk.key.id == "space" || lk.key.id == "bar_space" -> {
-                spaceDownX = x
-                scrubbing = false
-                scrubOffset = 0
-                scrubStartTime = 0L
+                p.spacePending = true
+                p.scrubbing = false
             }
             lk.key.type == KeyType.EMOJI -> {
                 togglePanel(Panel.EMOJI)
+                p.done = true
             }
             else -> {
-                // CHAR, ENTER, SHIFT and all MODE keys fire on down. The matching up event is now
-                // only visual clean-up, so fast overlapping taps always register.
                 service.onKey(lk.key)
-                // A letter press also seeds a possible swipe gesture. If the finger stays put,
-                // the letter above stands; if it drags across keys, we merge them into a word.
-                if (lk.key.type == KeyType.CHAR && lk.key.output.length == 1 && lk.key.output[0].isLetter() && config.swipeTyping) {
-                    swipePointerId = pointerId
-                    swipeLetters.setLength(0)
-                    swipeLetters.append(lk.key.output.lowercase())
-                    swipeStartX = x
-                    swipeStartY = y
-                    lastSwipeKeyId = lk.key.id
-                    swiping = false
+                recordRegistered(keyToken(lk.key))
+                if (isLetterKey(lk) && config.swipeTyping) {
+                    p.swipeEligible = true
+                    p.swipe.setLength(0)
+                    p.swipe.append(lk.key.output.lowercase())
+                    p.lastSwipeKeyId = lk.key.id
                 }
+                if (lk.key.type == KeyType.CHAR) scheduleLongPress(p)
             }
-        }
-        invalidate()
-    }
-
-    private fun handleMove(x: Float, y: Float, now: Long, pointerId: Int = -1) {
-        lastInteraction = now
-        addTrailPoint(x, y, now)
-
-        // Accent fan: slide horizontally over the bubbles to pick a variant. Swallowing the
-        // move here keeps the base press alive while the finger travels up into the fan.
-        if (variantActive) {
-            val rects = variantFanRects()
-            if (rects.isNotEmpty()) {
-                val idx = rects.indexOfFirst { x >= it.left && x <= it.right }
-                if (idx >= 0 && idx != variantSelected) {
-                    variantSelected = idx
-                    feedback(ClickKind.LETTER)
-                }
-            }
-            invalidate()
-            return
-        }
-
-        val toolId = pressedTool
-        if (toolId != null) {
-            val btn = toolButtons.firstOrNull { it.id == toolId }
-            if (btn != null && !btn.rect.contains(x, y)) {
-                pressedTool = null
-                invalidate()
-            }
-            return
-        }
-
-        val currentPanel = panel
-        if (currentPanel != null) {
-            if (pressedKey != null) {
-                val pk = pressedKey!!
-                hitRect(pk, tmpRect)
-                if (pk.key.type != KeyType.BACKSPACE && !tmpRect.contains(x, y)) cancelPressedKey(now, pointerId)
-                return
-            }
-            when (currentPanel) {
-                Panel.EMOJI -> {
-                    if (pressedEmojiTab >= 0 && emojiTabAt(x, y) != pressedEmojiTab) {
-                        pressedEmojiTab = -1
-                        invalidate()
-                    }
-                    if (pressedEmoji >= 0 && emojiIndexAt(x, y) != pressedEmoji) {
-                        pressedEmoji = -1
-                        invalidate()
-                    }
-                }
-                Panel.CLIP -> {
-                    val hit = pressedClip
-                    if (hit != null && !hit.card.contains(x, y)) {
-                        pressedClip = null
-                        invalidate()
-                    }
-                }
-                Panel.PHRASE -> {
-                    if (pressedPhrase >= 0 && phraseRects.getOrNull(pressedPhrase)?.contains(x, y) != true) {
-                        pressedPhrase = -1
-                        invalidate()
-                    }
-                }
-            }
-            return
-        }
-
-        if (pressedSuggestion >= 0) {
-            if (suggestionRects.getOrNull(pressedSuggestion)?.contains(x, y) != true) {
-                pressedSuggestion = -1
-                invalidate()
-            }
-            return
-        }
-
-        // Swipe typing: while dragging from the first letter, collect each new letter crossed.
-        if (config.swipeTyping && pointerId == swipePointerId && swipeLetters.isNotEmpty() && panel == null) {
-            val over = findKeyAt(x, y)
-            if (over != null && over.key.type == KeyType.CHAR && over.key.output.length == 1 &&
-                over.key.output[0].isLetter() && over.key.id != lastSwipeKeyId) {
-                lastSwipeKeyId = over.key.id
-                swipeLetters.append(over.key.output.lowercase())
-                swiping = true
-                // Keep the visual press on the key currently under the finger.
-                pressAnims[over.key.id] = PressAnim(now, x, y)
-                if (pointerId >= 0) pointerPresses[pointerId] = over
-                invalidate()
-                return
-            }
-        }
-
-        val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null)
-            ?: pressedKey ?: return
-        if (pk.key.id == "space") {
-            if (!scrubbing && abs(x - spaceDownX) > dp(9f)) {
-                scrubbing = true
-                scrubStartTime = now
-                service.scrubBegin()
-            }
-            if (scrubbing) {
-                val target = ((x - spaceDownX) / dp(9f)).toInt()
-                scrubOffset = service.scrubMove(target)
-                invalidate()
-            }
-            return
-        }
-        hitRect(pk, tmpRect)
-        if (!tmpRect.contains(x, y)) {
-            cancelPressedKey(now, pointerId)
         }
     }
 
-    private fun handleUp(x: Float, y: Float, now: Long, pointerId: Int = -1) {
-        lastInteraction = now
+    private fun keyToken(key: Key): String = when (key.type) {
+        KeyType.CHAR -> key.label
+        KeyType.SPACE -> "␣"
+        KeyType.ENTER -> "⏎"
+        KeyType.SHIFT -> "⇧"
+        KeyType.BACKSPACE -> "⌫"
+        KeyType.MODE_NUM -> "?123"
+        KeyType.MODE_ABC -> "ABC"
+        KeyType.MODE_SYMPAGE -> "#+="
+        KeyType.EMOJI -> "☺"
+        KeyType.SPACER -> ""
+    }
 
-        if (variantActive) {
-            val lk = variantLk
-            val chosen = variantChars.getOrNull(variantSelected)
-            variantActive = false
-            variantLk = null
-            if (lk != null && chosen != null && chosen != variantChars.getOrNull(variantBaseIndex)) {
-                feedback(ClickKind.LETTER)
-                service.replaceLastCharacter(chosen.toString())
-            }
-            // Release the visual press state for this key.
-            pressAnims[lk?.key?.id]?.upTime = now
-            pointerPresses.remove(pointerId)
-            if (pressedKey === lk) pressedKey = null
-            invalidate()
-            return
-        }
+    private fun scheduleLongPress(p: Pointer) {
+        val lk = p.key ?: return
+        if (lk.key.type != KeyType.CHAR) return
+        val runnable = Runnable { onLongPress(p.id) }
+        p.longPress = runnable
+        postDelayed(runnable, config.longPressMs.toLong())
+    }
 
-        // Swipe release: merge the crossed letters into one word. The first letter was
-        // already typed on touch-down, so the service deletes it before committing the word.
-        if (config.swipeTyping && pointerId == swipePointerId && swiping && swipeLetters.length >= 2) {
-            val path = swipeLetters.toString()
-            swiping = false
-            swipeLetters.setLength(0)
-            swipePointerId = -1
+    private fun cancelLongPress(p: Pointer) {
+        p.longPress?.let { removeCallbacks(it) }
+        p.longPress = null
+    }
+
+    private fun onLongPress(id: Int) {
+        val p = pointers[id] ?: return
+        if (p.done || p.kind != PKind.KEY || p.swipeStarted) return
+        val lk = p.key ?: return
+        if (lk.key.type != KeyType.CHAR) return
+        if (p.moved > dp(10f)) return
+        if (pointers.values.any { it !== p && it.variantActive }) return
+        val now = SystemClock.uptimeMillis()
+        if (startLongPressAction(p, lk, now)) {
             feedback(ClickKind.LETTER)
-            service.commitSwipe(path)
-            cancelPressedKey(now, pointerId)
+            syncVisuals()
             invalidate()
-            return
-        }
-        if (pointerId == swipePointerId) {
-            swipePointerId = -1
-            swiping = false
-            swipeLetters.setLength(0)
-        }
-
-        val tabId = pressedTool
-        if (tabId != null && tabId.startsWith("tab_")) {
-            pressedTool = null
-            val idx = TAB_IDS.indexOf(tabId.removePrefix("tab_"))
-            val rect = panelTabsRect.takeIf { it.width() > 0f }
-            if (idx >= 0 && rect != null && rect.contains(x, y)) {
-                val segLeft = rect.left + rect.width() / 4f * idx
-                val segRight = rect.left + rect.width() / 4f * (idx + 1)
-                if (x in segLeft..segRight) {
-                    feedback()
-                    handleTool(TAB_IDS[idx])
-                }
-            }
-            invalidate()
-            return
-        }
-
-        val toolId = pressedTool
-        if (toolId != null) {
-            pressedTool = null
-            val btn = toolButtons.firstOrNull { it.id == toolId }
-            if (btn != null && btn.rect.contains(x, y)) {
-                feedback()
-                handleTool(toolId)
-            }
-            invalidate()
-            return
-        }
-
-        val currentPanel = panel
-        if (currentPanel != null) {
-            val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null) ?: pressedKey
-            if (pk != null) {
-                finishKeyUp(pk, x, y, now, pointerId)
-                return
-            }
-            when (currentPanel) {
-                Panel.EMOJI -> {
-                    val tab = pressedEmojiTab
-                    pressedEmojiTab = -1
-                    if (tab >= 0 && emojiTabAt(x, y) == tab) {
-                        feedback()
-                        emojiCategory = tab
-                        emojiPageOffset = 0
-                        pressedEmoji = -1
-                        invalidate()
-                    } else {
-                        val idx = pressedEmoji
-                        pressedEmoji = -1
-                        if (idx >= 0 && emojiIndexAt(x, y) == idx) {
-                            feedback()
-                            val emoji = EmojiData.categories.getOrNull(emojiCategory)?.emojis?.getOrNull(idx) ?: return
-                            service.commitEmoji(emoji)
-                        }
-                    }
-                }
-                Panel.CLIP -> {
-                    val hit = pressedClip
-                    pressedClip = null
-                    if (hit != null) {
-                        when {
-                            hit.pin.contains(x, y) -> {
-                                feedback()
-                                service.toggleClipPin(hit.clip)
-                                recompute()
-                            }
-                            hit.delete.contains(x, y) -> {
-                                feedback()
-                                service.removeClip(hit.clip)
-                                recompute()
-                            }
-                            hit.card.contains(x, y) -> {
-                                feedback()
-                                service.commitClip(hit.clip.text)
-                                closePanelAndReturn()
-                            }
-                        }
-                    }
-                }
-                Panel.PHRASE -> {
-                    val idx = pressedPhrase
-                    pressedPhrase = -1
-                    if (idx >= 0 && phraseRects.getOrNull(idx)?.contains(x, y) == true) {
-                        val phrase = config.phrases.getOrNull(idx)
-                        if (phrase != null) {
-                            feedback()
-                            service.commitPhrase(phrase)
-                            closePanelAndReturn()
-                        }
-                    }
-                }
-            }
-            invalidate()
-            return
-        }
-
-        if (pressedSuggestion >= 0) {
-            val idx = pressedSuggestion
-            pressedSuggestion = -1
-            if (suggestionRects.getOrNull(idx)?.contains(x, y) == true) {
-                feedback()
-                suggestionFlashIndex = idx
-                suggestionFlashTime = now
-                val rect = suggestionRects.getOrNull(idx)
-                if (rect != null) {
-                    spawnShock(rect.centerX(), rect.centerY(), now, if (theme.isIos) theme.keyText else theme.accent)
-                }
-                service.applyStripItem(idx)
-            }
-            invalidate()
-            return
-        }
-
-        val pk = (if (pointerId >= 0) pointerPresses[pointerId] else null) ?: pressedKey
-        if (pk != null) {
-            finishKeyUp(pk, x, y, now, pointerId)
         }
     }
 
     /**
-     * Release clean-up. Characters/modes already fired on touch-down, so this only finishes the
-     * space-bar gesture, stops backspace repeat, and releases the visual press state.
+     * Long-press action for a character key. Base behaviour: open the accent fan for letters
+     * that have accented variants. Later stages hook alternate numbers/symbols in here too.
+     * Returns true when a visible long-press state was started.
      */
-    private fun finishKeyUp(pk: LaidKey, x: Float, y: Float, now: Long, pointerId: Int = -1) {
-        if (pressedKey === pk) pressedKey = null
-        if (pointerId >= 0) pointerPresses.remove(pointerId)
-        removeCallbacks(repeatBackspace)
-        pressAnims[pk.key.id]?.upTime = now
-        if (pk.key.type == KeyType.CHAR || pk.key.type == KeyType.SPACE || pk.key.type == KeyType.ENTER) {
-            spawnShock(pk.rect.centerX(), pk.rect.centerY(), now, if (theme.isIos) theme.keyText else theme.accent)
-            spawnReleaseBurst(pk.rect.centerX(), pk.rect.centerY(), now)
+    private fun startLongPressAction(p: Pointer, lk: LaidKey, now: Long): Boolean {
+        val label = lk.key.label
+        val variants = if (label.length == 1) Accents.variantsFor(label[0]) else null
+        if (variants != null && variants.length > 1) {
+            p.variantActive = true
+            p.variantLk = lk
+            p.variantChars = variants
+            p.variantBaseIndex = label[0].let { c -> variants.indexOf(c, ignoreCase = true).coerceAtLeast(0) }
+            p.variantSelected = p.variantBaseIndex
+            p.variantStart = now
+            p.swipeEligible = false
+            p.longPress = null
+            return true
         }
+        return false
+    }
 
-        if (pk.key.id == "space" || pk.key.id == "bar_space") {
-            if (scrubbing) {
-                scrubbing = false
-                service.scrubEnd()
-                scrubOffset = 0
-                invalidate()
-                return
+    private fun onPointerMove(id: Int, x: Float, y: Float, now: Long) {
+        val p = pointers[id] ?: return
+        lastInteraction = now
+        p.x = x
+        p.y = y
+        val dx = x - p.downX
+        val dy = y - p.downY
+        val dist = hypot(dx, dy)
+        if (dist > p.moved) p.moved = dist
+        if (pointers.size == 1 || p.id == swipePointerId) addTrailPoint(x, y, now)
+        if (p.swipeStarted) addSwipeTrailPoint(x, y, now)
+
+        if (p.done) return
+
+        // Accent fan: slide horizontally over the bubbles to pick a variant.
+        if (p.variantActive) {
+            val rects = variantFanRects()
+            if (rects.isNotEmpty()) {
+                val idx = rects.indexOfFirst { x >= it.left && x <= it.right }
+                if (idx >= 0 && idx != p.variantSelected) {
+                    p.variantSelected = idx
+                    feedback(ClickKind.LETTER)
+                    syncVisuals()
+                }
             }
-            hitRect(pk, tmpRect)
-            val inZone = x >= tmpRect.left - dp(12f) && x <= tmpRect.right + dp(12f) &&
-                y >= tmpRect.top - dp(24f) && y <= tmpRect.bottom + dp(24f)
-            if (inZone) service.onSpace()
             invalidate()
             return
         }
+
+        when (p.kind) {
+            PKind.TOOL -> {
+                val btn = toolButtons.firstOrNull { it.id == p.toolId }
+                if (btn == null || !btn.rect.contains(x, y)) {
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.TAB -> {
+                if (!panelTabsRect.contains(x, y)) {
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.EMOJI_TAB -> {
+                if (emojiTabAt(x, y) != p.emojiTab) {
+                    p.emojiTab = -1
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.EMOJI -> {
+                if (emojiIndexAt(x, y) != p.emojiIndex) {
+                    p.emojiIndex = -1
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.CLIP -> {
+                val hit = p.clip
+                if (hit != null && !hit.card.contains(x, y)) {
+                    p.clip = null
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.PHRASE -> {
+                if (phraseRects.getOrNull(p.phraseIndex)?.contains(x, y) != true) {
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.SUGGESTION -> {
+                if (suggestionRects.getOrNull(p.suggestionIndex)?.contains(x, y) != true) {
+                    p.done = true
+                    syncVisuals()
+                    invalidate()
+                }
+                return
+            }
+            PKind.KEY -> Unit
+            PKind.NONE -> return
+        }
+
+        val pk = p.key ?: return
+        val slop = touchSlopPx()
+
+        // Spacebar: hold and slide to scrub the cursor. It commits on release.
+        if (pk.key.id == "space" || pk.key.id == "bar_space") {
+            if (!p.scrubbing && abs(x - p.downX) > dp(9f)) {
+                if (pointers.values.none { it !== p && it.scrubbing }) {
+                    p.scrubbing = true
+                    scrubOffset = 0
+                    scrubStartTime = now
+                    service.scrubBegin()
+                }
+            }
+            if (p.scrubbing) {
+                val target = ((x - p.downX) / dp(9f)).toInt()
+                scrubOffset = service.scrubMove(target)
+                syncVisuals()
+                invalidate()
+            }
+            return
+        }
+
+        // Swipe typing: only after travelling past the slop does crossing another letter
+        // start a swipe. Tiny jitter below the slop never turns a tap into a swipe.
+        if (p.swipeEligible && config.swipeTyping && panel == null) {
+            if (!GestureRules.pastSwipeSlop(p.moved, slop)) return
+            val over = findKeyAt(x, y, likelyBias = false)
+            if (!p.swipeStarted) {
+                if (over != null && over !== pk && isLetterKey(over) && (swipePointerId == -1 || swipePointerId == p.id)) {
+                    p.swipeStarted = true
+                    swipePointerId = p.id
+                    cancelLongPress(p)
+                    swipeTrail.clear()
+                    swipeTrailEnd = 0L
+                    addSwipeTrailPoint(p.downX, p.downY, p.downTime)
+                    addSwipeTrailPoint(x, y, now)
+                    releaseKeyVisual(p, pk.key.id, now)
+                    p.lastSwipeKeyId = over.key.id
+                    p.swipe.append(over.key.output.lowercase())
+                    p.key = over
+                    if (!p.pressedIds.contains(over.key.id)) p.pressedIds.add(over.key.id)
+                    pressAnims[over.key.id] = PressAnim(now, x, y)
+                    invalidate()
+                }
+            } else if (over != null && isLetterKey(over) && over.key.id != p.lastSwipeKeyId) {
+                releaseKeyVisual(p, pk.key.id, now)
+                p.lastSwipeKeyId = over.key.id
+                p.swipe.append(over.key.output.lowercase())
+                p.key = over
+                if (!p.pressedIds.contains(over.key.id)) p.pressedIds.add(over.key.id)
+                pressAnims[over.key.id] = PressAnim(now, x, y)
+                invalidate()
+            }
+            if (p.swipeStarted) addSwipeTrailPoint(x, y, now)
+            return
+        }
+
+        // Normal held key: only cancel once the finger has clearly left it (slop ignores jitter).
+        if (pk.key.type != KeyType.BACKSPACE) {
+            hitRect(pk, tmpRect)
+            if (!GestureRules.withinTapSlop(p.moved, slop) && !tmpRect.contains(x, y)) {
+                cancelPointerKey(p, now)
+            }
+        }
+    }
+
+    private fun finishVariant(p: Pointer, commit: Boolean, now: Long) {
+        val chosen = p.variantChars.getOrNull(p.variantSelected)
+        val base = p.variantChars.getOrNull(p.variantBaseIndex)
+        val hadVariant = p.variantActive
+        p.variantActive = false
+        p.variantLk = null
+        if (hadVariant && commit && chosen != null && chosen != base) {
+            feedback(ClickKind.LETTER)
+            service.replaceLastCharacter(chosen.toString())
+            recordRegistered(chosen.toString())
+        }
+        p.done = true
+        p.swipeEligible = false
+    }
+
+    private fun finishSwipe(p: Pointer, now: Long, commit: Boolean) {
+        val path = p.swipe.toString()
+        swipeTrailEnd = now
+        p.swipeStarted = false
+        p.swipeEligible = false
+        p.done = true
+        if (swipePointerId == p.id) swipePointerId = -1
+        p.key?.key?.id?.let { releaseKeyVisual(p, it, now) }
+        if (commit && config.swipeTyping && path.length >= 2) {
+            feedback(ClickKind.LETTER)
+            service.commitSwipe(path)
+            recordRegistered(path)
+        }
+    }
+
+    /**
+     * Called for every finger already down when a new finger lands. Settles/commits their
+     * held key immediately, in press order, so a half-held space, accent fan or swipe is
+     * never lost and never swallows the new finger's touch.
+     */
+    private fun commitHeldPointer(p: Pointer, now: Long) {
+        if (p.done) return
+        cancelLongPress(p)
+        if (p.variantActive) {
+            finishVariant(p, commit = true, now)
+            releaseVisual(p, now)
+            return
+        }
+        if (p.swipeStarted) {
+            finishSwipe(p, now, commit = true)
+            releaseVisual(p, now)
+            return
+        }
+        p.swipeEligible = false
+        if (p.spacePending) {
+            p.spacePending = false
+            p.done = true
+            if (p.scrubbing) {
+                p.scrubbing = false
+                service.scrubEnd()
+                scrubOffset = 0
+            } else {
+                service.onSpace()
+                recordRegistered("␣")
+            }
+            releaseVisual(p, now)
+        }
+    }
+
+    private fun onPointerUp(id: Int, x: Float, y: Float, now: Long) {
+        val p = pointers.remove(id) ?: return
+        lastInteraction = now
+        p.x = x
+        p.y = y
+        cancelLongPress(p)
+
+        when {
+            p.variantActive -> finishVariant(p, commit = true, now)
+            p.swipeStarted -> finishSwipe(p, now, commit = true)
+            p.done -> Unit
+            else -> finishPointerAction(p, x, y, now)
+        }
+
+        if (swipePointerId == id) swipePointerId = -1
+        releaseVisual(p, now)
+        stopBackspaceRepeatIfIdle()
+        syncVisuals()
         invalidate()
+    }
+
+    private fun finishPointerAction(p: Pointer, x: Float, y: Float, now: Long) {
+        when (p.kind) {
+            PKind.TOOL -> {
+                val toolId = p.toolId ?: return
+                val btn = toolButtons.firstOrNull { it.id == toolId }
+                if (btn != null && btn.rect.contains(x, y)) {
+                    feedback()
+                    handleTool(toolId)
+                }
+            }
+            PKind.TAB -> {
+                val toolId = p.toolId ?: return
+                val idx = TAB_IDS.indexOf(toolId.removePrefix("tab_"))
+                val rect = panelTabsRect.takeIf { it.width() > 0f }
+                if (idx >= 0 && rect != null && rect.contains(x, y)) {
+                    val segLeft = rect.left + rect.width() / 4f * idx
+                    val segRight = rect.left + rect.width() / 4f * (idx + 1)
+                    if (x in segLeft..segRight) {
+                        feedback()
+                        handleTool(TAB_IDS[idx])
+                    }
+                }
+            }
+            PKind.EMOJI_TAB -> {
+                val tab = p.emojiTab
+                if (tab >= 0 && emojiTabAt(x, y) == tab) {
+                    feedback()
+                    emojiCategory = tab
+                    emojiPageOffset = 0
+                }
+            }
+            PKind.EMOJI -> {
+                val idx = p.emojiIndex
+                if (idx >= 0 && emojiIndexAt(x, y) == idx) {
+                    feedback()
+                    val emoji = EmojiData.categories.getOrNull(emojiCategory)?.emojis?.getOrNull(idx)
+                    if (emoji != null) {
+                        service.commitEmoji(emoji)
+                        recordRegistered(emoji)
+                    }
+                }
+            }
+            PKind.CLIP -> {
+                val hit = p.clip ?: return
+                when {
+                    hit.pin.contains(x, y) -> {
+                        feedback()
+                        service.toggleClipPin(hit.clip)
+                        recompute()
+                    }
+                    hit.delete.contains(x, y) -> {
+                        feedback()
+                        service.removeClip(hit.clip)
+                        recompute()
+                    }
+                    hit.card.contains(x, y) -> {
+                        feedback()
+                        service.commitClip(hit.clip.text)
+                        closePanelAndReturn()
+                    }
+                }
+            }
+            PKind.PHRASE -> {
+                val idx = p.phraseIndex
+                if (idx >= 0 && phraseRects.getOrNull(idx)?.contains(x, y) == true) {
+                    val phrase = config.phrases.getOrNull(idx)
+                    if (phrase != null) {
+                        feedback()
+                        service.commitPhrase(phrase)
+                        closePanelAndReturn()
+                    }
+                }
+            }
+            PKind.SUGGESTION -> {
+                val idx = p.suggestionIndex
+                if (idx >= 0 && suggestionRects.getOrNull(idx)?.contains(x, y) == true) {
+                    feedback()
+                    suggestionFlashIndex = idx
+                    suggestionFlashTime = now
+                    val rect = suggestionRects.getOrNull(idx)
+                    if (rect != null) {
+                        spawnShock(rect.centerX(), rect.centerY(), now, if (theme.isIos) theme.keyText else theme.accent)
+                    }
+                    service.applyStripItem(idx)
+                }
+            }
+            PKind.KEY -> {
+                val pk = p.key ?: return
+                if (pk.key.id == "space" || pk.key.id == "bar_space") {
+                    if (p.scrubbing) {
+                        p.scrubbing = false
+                        service.scrubEnd()
+                        scrubOffset = 0
+                    } else if (p.spacePending) {
+                        hitRect(pk, tmpRect)
+                        val inZone = x >= tmpRect.left - dp(12f) && x <= tmpRect.right + dp(12f) &&
+                            y >= tmpRect.top - dp(24f) && y <= tmpRect.bottom + dp(24f)
+                        if (inZone) {
+                            service.onSpace()
+                            recordRegistered("␣")
+                        }
+                    }
+                }
+                // Characters, Enter, Shift and mode keys already fired on touch-down.
+            }
+            PKind.NONE -> Unit
+        }
+    }
+
+    private fun onPointerCancel(now: Long) {
+        for (p in pointers.values) {
+            cancelLongPress(p)
+            if (p.scrubbing) {
+                p.scrubbing = false
+                service.scrubEnd()
+                scrubOffset = 0
+            }
+            releaseVisual(p, now)
+        }
+        pointers.clear()
+        swipePointerId = -1
+        removeCallbacks(repeatBackspace)
+        syncVisuals()
+        invalidate()
+    }
+
+    private fun cancelPointerKey(p: Pointer, now: Long) {
+        val pk = p.key ?: return
+        cancelLongPress(p)
+        releaseKeyVisual(p, pk.key.id, now)
+        p.key = null
+        p.done = true
+        p.swipeEligible = false
+        p.spacePending = false
+        if (p.scrubbing) {
+            p.scrubbing = false
+            service.scrubEnd()
+            scrubOffset = 0
+        }
+        if (p.backspaceRepeat) p.backspaceRepeat = false
+        stopBackspaceRepeatIfIdle()
+    }
+
+    private fun stopBackspaceRepeatIfIdle() {
+        if (pointers.values.none { it.backspaceRepeat && !it.done }) removeCallbacks(repeatBackspace)
+    }
+
+    /** End the visual press for a key unless another finger is still holding it. */
+    private fun releaseKeyVisual(p: Pointer, keyId: String, now: Long) {
+        val stillHeld = pointers.values.any { it !== p && it.pressedIds.contains(keyId) && !it.done }
+        if (!stillHeld) pressAnims[keyId]?.upTime = now
+    }
+
+    private fun releaseVisual(p: Pointer, now: Long) {
+        for (id in p.pressedIds) releaseKeyVisual(p, id, now)
+        p.pressedIds.clear()
+    }
+
+    /** Mirror per-pointer state into the single fields the draw pass reads. */
+    private fun syncVisuals() {
+        val list = pointers.values
+        pressedKey = list.lastOrNull { it.kind == PKind.KEY && !it.done }?.key
+        pressedTool = list.lastOrNull { (it.kind == PKind.TOOL || it.kind == PKind.TAB) && !it.done }?.toolId
+        pressedSuggestion = list.lastOrNull { it.kind == PKind.SUGGESTION && !it.done }?.suggestionIndex ?: -1
+        pressedEmojiTab = list.lastOrNull { it.kind == PKind.EMOJI_TAB && !it.done }?.emojiTab ?: -1
+        pressedEmoji = list.lastOrNull { it.kind == PKind.EMOJI && !it.done }?.emojiIndex ?: -1
+        pressedClip = list.lastOrNull { it.kind == PKind.CLIP && !it.done }?.clip
+        pressedPhrase = list.lastOrNull { it.kind == PKind.PHRASE && !it.done }?.phraseIndex ?: -1
+        val vp = list.lastOrNull { it.variantActive }
+        variantActive = vp != null
+        variantLk = vp?.variantLk
+        variantChars = vp?.variantChars ?: ""
+        variantSelected = vp?.variantSelected ?: 0
+        variantBaseIndex = vp?.variantBaseIndex ?: 0
+        variantStartTime = vp?.variantStart ?: 0L
+        scrubbing = list.any { it.scrubbing }
     }
 
     private fun handleTool(id: String) {
@@ -2618,58 +2956,29 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         invalidate()
     }
 
-    private fun cancelPressedKey(now: Long, pointerId: Int = -1) {
-        val pk = if (pointerId >= 0) pointerPresses[pointerId] else pressedKey
-        if (pk == null && pressedKey == null) return
-        pressAnims[pk?.key?.id ?: pressedKey?.key?.id]?.upTime = now
-        if (pointerId >= 0) pointerPresses.remove(pointerId)
-        if (pk == null || pk === pressedKey) pressedKey = null
-        removeCallbacks(repeatBackspace)
-        invalidate()
-    }
-
-    private fun cancelTouch(now: Long) {
-        variantActive = false
-        variantLk = null
-        swiping = false
-        swipeLetters.setLength(0)
-        swipePointerId = -1
-        pressedTool = null
-        pressedSuggestion = -1
-        pressedEmojiTab = -1
-        pressedEmoji = -1
-        pressedClip = null
-        pressedPhrase = -1
-        if (scrubbing) {
-            scrubbing = false
-            service.scrubEnd()
-            scrubOffset = 0
-        }
-        cancelPressedKey(now)
-        pointerPresses.clear()
-        invalidate()
-    }
-
     private fun clearPressedState() {
-        variantActive = false
-        variantLk = null
-        swiping = false
-        swipeLetters.setLength(0)
+        for (p in pointers.values) cancelLongPress(p)
+        pointers.clear()
         swipePointerId = -1
+        pressedKey = null
         pressedTool = null
         pressedSuggestion = -1
         pressedEmojiTab = -1
         pressedEmoji = -1
         pressedClip = null
         pressedPhrase = -1
+        variantActive = false
+        variantLk = null
+        variantChars = ""
+        variantSelected = 0
         if (scrubbing) {
             scrubbing = false
             service.scrubEnd()
             scrubOffset = 0
         }
-        pressedKey = null
-        pointerPresses.clear()
         removeCallbacks(repeatBackspace)
+        val now = SystemClock.uptimeMillis()
+        for ((_, pa) in pressAnims) if (pa.upTime == 0L) pa.upTime = now
     }
 
     private fun emojiIndexAt(x: Float, y: Float): Int {
@@ -2725,6 +3034,13 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         while (trailPoints.size > limit) trailPoints.removeFirst()
     }
 
+    private fun addSwipeTrailPoint(x: Float, y: Float, now: Long) {
+        val last = swipeTrail.lastOrNull()
+        if (last != null && hypot(x - last.x, y - last.y) < dp(1.5f)) return
+        swipeTrail.add(TrailPoint(x, y, now))
+        while (swipeTrail.size > 180) swipeTrail.removeAt(0)
+    }
+
     // iOS keyboards stay visually quiet: no confetti, no shockwaves, no release bursts.
     // The bodies are intentionally empty; calls remain so future styles can opt back in.
     private fun spawnParticles(cx: Float, cy: Float, now: Long) = Unit
@@ -2748,6 +3064,7 @@ class KeyboardView(context: Context, private val service: KeyboardService) : Vie
         private const val BAR_GAP = 6f
         private const val CLIP_VISIBLE = 4
         private const val TRAIL_MS = 190L
+        private const val SWIPE_TRAIL_FADE_MS = 320L
         private val TAB_IDS = arrayOf("emoji", "clip", "phrase", "settings")
 
         /** Room reserved under the keys for the gesture bar / navigation buttons. */

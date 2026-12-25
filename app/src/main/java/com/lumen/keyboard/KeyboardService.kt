@@ -38,6 +38,10 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     var suggestions: List<String> = emptyList()
         private set
 
+    /** Next-letter hints for edge-tap resolution; refreshed with suggestions. */
+    var likelyLetters: Set<Char> = emptySet()
+        private set
+
     /** Per-app adaptive state, refreshed whenever an input field takes focus. */
     var appProfile: AppProfile = AppProfile.GENERAL
         private set
@@ -45,16 +49,39 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
         private set
     private var forceSend = false
 
-    /** Everything shown in the suggestion strip: app quick keys first, then word suggestions. */
-    fun stripItems(): List<String> = (quickKeys + suggestions).take(3)
+    /** Three ranked words from the last swipe, shown in the strip until the user types again. */
+    var swipeCandidates: List<String> = emptyList()
+        private set
+    private var swipeMode = false
+    private var lastSwipedWord: String? = null
+
+    /**
+     * Everything shown in the suggestion strip. After a swipe it is the three ranked swipe
+     * candidates; otherwise app quick keys come first, then word suggestions.
+     */
+    fun stripItems(): List<String> =
+        if (swipeMode && swipeCandidates.isNotEmpty()) swipeCandidates.take(3)
+        else (quickKeys + suggestions).take(3)
 
     fun applyStripItem(index: Int) {
+        if (swipeMode && swipeCandidates.isNotEmpty()) {
+            applySwipeCandidate(index)
+            return
+        }
         if (index < quickKeys.size) {
             val text = quickKeys.getOrNull(index) ?: return
             currentInputConnection?.commitText(text, 1)
             lastKeyWasSpace = false
         } else {
             applySuggestion(index - quickKeys.size)
+        }
+    }
+
+    private fun clearSwipeMode() {
+        if (swipeMode) {
+            swipeMode = false
+            swipeCandidates = emptyList()
+            lastSwipedWord = null
         }
     }
 
@@ -287,6 +314,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     private fun commitCharacter(output: String) {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val text = if (output.length == 1 && output[0].isLetter() && isShiftActive()) {
             output.uppercase()
         } else {
@@ -303,6 +331,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun onSpace() {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val now = SystemClock.uptimeMillis()
         val before = fetchBefore(96)
 
@@ -330,28 +359,65 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     }
 
     /**
-     * Commit a swipe path as a single word. The first letter was already typed on touch-down,
-     * so delete it, resolve the full path, and commit the word with a trailing space.
+     * Commit a swipe path as a single word with auto-spacing, like iOS QuickPath. The first
+     * letter was already typed on touch-down, so delete it, resolve the path into three ranked
+     * candidates, commit the best one plus a trailing space, and show all three in the strip.
      */
     fun commitSwipe(path: String) {
         val ic = currentInputConnection ?: return
         val userWords = if (prefs.incognito || appProfile.disableLearning) emptyList() else prefs.userWords()
-        val word = SuggestionEngine.resolveSwipe(path, userWords)
+        val candidates = SuggestionEngine.resolveSwipeCandidates(path, userWords, 3)
+        if (candidates.isEmpty()) return
+        // The first crossed letter is already in the editor; an uppercase one means the swipe
+        // started with Shift (AUTO/ONCE), so capitalise every candidate the same way.
+        val firstChar = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val capitalize = firstChar.isNotEmpty() && firstChar[0].isUpperCase()
+        val formatted = candidates.map { if (capitalize) it.replaceFirstChar { c -> c.uppercase() } else it }
+        val word = formatted.first()
         ic.deleteSurroundingTextInCodePoints(1, 0)
-        val shown = if (isShiftActive()) word.replaceFirstChar { it.uppercase() } else word
-        ic.commitText("$shown ", 1)
+        ic.commitText("$word ", 1)
         lastKeyWasSpace = true
         lastSpaceTap = SystemClock.uptimeMillis()
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
-        if (!appProfile.disableLearning && word.length > 1) prefs.addUserWord(word)
+        if (!prefs.incognito && !appProfile.disableLearning && word.length > 1) {
+            prefs.addUserWord(word.lowercase())
+        }
+        swipeCandidates = formatted
+        swipeMode = true
+        lastSwipedWord = word
         val after = fetchBefore(256)
         updateAutoCapsFrom(after)
         refreshSuggestionsFrom(after)
     }
 
+    /** Replace the just-swiped word with another candidate (whole-word delete + insert). */
+    private fun applySwipeCandidate(index: Int) {
+        val candidates = swipeCandidates
+        val chosen = candidates.getOrNull(index) ?: return
+        val old = lastSwipedWord ?: return
+        if (chosen == old) return
+        val ic = currentInputConnection ?: return
+        val before = fetchBefore(old.length + 2)
+        val trailing = if (before.endsWith(" ")) 1 else 0
+        val expected = old + if (trailing == 1) " " else ""
+        if (!before.endsWith(expected)) return
+        ic.deleteSurroundingText(old.length + trailing, 0)
+        ic.commitText("$chosen ", 1)
+        lastSwipedWord = chosen
+        swipeCandidates = listOf(chosen) + candidates.filter { it != chosen }.take(2)
+        lastKeyWasSpace = true
+        lastSpaceTap = SystemClock.uptimeMillis()
+        if (!prefs.incognito && !appProfile.disableLearning) prefs.addUserWord(chosen.lowercase())
+        val after = fetchBefore(256)
+        updateAutoCapsFrom(after)
+        refreshSuggestionsFrom(after)
+        keyboardView?.onSuggestionsChanged()
+    }
+
     /** Replaces the character just committed on key-down with a long-press variant. */
     fun replaceLastCharacter(variant: String) {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         ic.deleteSurroundingTextInCodePoints(1, 0)
         ic.commitText(variant, 1)
         lastKeyWasSpace = false
@@ -362,6 +428,25 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun onBackspace() {
         val ic = currentInputConnection ?: return
+        // Whole-word delete: the first backspace right after a swipe removes the whole word
+        // and its trailing space at once. Any later backspace deletes one character as usual.
+        val swiped = lastSwipedWord
+        if (swipeMode && swiped != null) {
+            val before = fetchBefore(swiped.length + 2)
+            val trailing = if (before.endsWith(" ")) 1 else 0
+            val expected = swiped + if (trailing == 1) " " else ""
+            if (before.endsWith(expected)) {
+                ic.deleteSurroundingText(swiped.length + trailing, 0)
+                clearSwipeMode()
+                lastKeyWasSpace = false
+                if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
+                val after = fetchBefore(256)
+                updateAutoCapsFrom(after)
+                refreshSuggestionsFrom(after)
+                return
+            }
+        }
+        clearSwipeMode()
         val handled = ic.deleteSurroundingTextInCodePoints(1, 0)
         if (!handled) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -375,6 +460,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     private fun onEnter() {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val info = currentInputEditorInfo
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: 0
         val noAction = (info?.imeOptions?.and(EditorInfo.IME_FLAG_NO_ENTER_ACTION) ?: 0) != 0
@@ -417,6 +503,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     }
 
     private fun refreshSuggestionsFrom(before: String) {
+        likelyLetters = SuggestionEngine.likelyNextLetters(before.takeLast(96))
         if (!prefs.suggestions) {
             suggestions = emptyList()
             keyboardView?.onSuggestionsChanged()
@@ -436,6 +523,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
     fun applySuggestion(index: Int) {
         val word = suggestions.getOrNull(index) ?: return
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val before = fetchBefore(96)
         val context = SuggestionEngine.context(before)
         if (context.prefix.isNotEmpty()) {
@@ -458,12 +546,14 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun commitEmoji(emoji: String) {
         currentInputConnection?.commitText(emoji, 1) ?: return
+        clearSwipeMode()
         lastKeyWasSpace = false
         refreshSuggestions()
     }
 
     fun commitClip(text: String) {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         ic.commitText(text, 1)
         lastKeyWasSpace = false
         if (shiftState == ShiftState.ONCE) shiftState = ShiftState.OFF
@@ -474,6 +564,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun commitPhrase(phrase: String) {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val out = if (phrase.endsWith(" ")) phrase else "$phrase "
         ic.commitText(out, 1)
         lastKeyWasSpace = false
@@ -511,6 +602,7 @@ class KeyboardService : InputMethodService(), ClipboardManager.OnPrimaryClipChan
 
     fun scrubBegin() {
         val ic = currentInputConnection ?: return
+        clearSwipeMode()
         val before = ic.getTextBeforeCursor(4000, 0)?.length ?: 0
         val after = ic.getTextAfterCursor(4000, 0)?.length ?: 0
         scrubIc = ic

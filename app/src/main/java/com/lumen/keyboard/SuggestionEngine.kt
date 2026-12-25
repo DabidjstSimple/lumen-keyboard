@@ -81,6 +81,31 @@ object SuggestionEngine {
         "ok" to listOf("sounds", "great", "thanks")
     )
 
+    /**
+     * Letters that are statistically likely to come next, used only to break ties when a tap
+     * lands on the edge between two keys. Purely local, no data leaves the device.
+     */
+    fun likelyNextLetters(before: String): Set<Char> {
+        val ctx = context(before)
+        val out = LinkedHashSet<Char>()
+        val prefix = ctx.prefix.lowercase(Locale.US)
+        if (prefix.isNotEmpty()) {
+            val counts = HashMap<Char, Int>()
+            for (word in WORDS) {
+                if (word.length > prefix.length && word.startsWith(prefix)) {
+                    val c = word[prefix.length]
+                    counts[c] = (counts[c] ?: 0) + 1
+                }
+            }
+            counts.entries.sortedByDescending { it.value }.take(3).forEach { out.add(it.key) }
+        } else if (ctx.previous.isNotEmpty()) {
+            val previous = ctx.previous.lowercase(Locale.US)
+            BIGRAMS[previous]?.take(2)?.forEach { w -> if (w.isNotEmpty()) out.add(w[0]) }
+            if (out.isEmpty()) FALLBACK_NEXT.forEach { w -> if (w.isNotEmpty()) out.add(w[0]) }
+        }
+        return out
+    }
+
     fun context(before: String): WordContext {
         val prefixMatch = PREFIX_REGEX.find(before)
         val prefix = prefixMatch?.value ?: ""
@@ -149,34 +174,40 @@ object SuggestionEngine {
     }
 
     /**
-     * Resolve a swipe path (the ordered letters the finger crossed) into a word.
-     * Prefers an exact match, then the user's learned words, then the closest common word
-     * by a subsequence-aware score. Falls back to the raw typed sequence.
+     * Resolve a swipe path (the ordered letters the finger crossed) into the best-ranked
+     * words, like iOS QuickPath: exact matches first, then the user's learned words, then
+     * common words scored by a subsequence-aware similarity. Always returns at least one
+     * candidate (the raw crossed letters) so the strip always has something to show.
      */
-    fun resolveSwipe(path: String, userWords: List<String>): String {
-        if (path.isEmpty()) return path
+    fun resolveSwipeCandidates(path: String, userWords: List<String>, limit: Int = 3): List<String> {
+        if (path.isEmpty()) return emptyList()
         val p = path.lowercase(Locale.US)
-        if (p.length == 1) return p
+        if (p.length == 1) return listOf(p)
 
-        // Exact: the user crossed every letter of a known word.
-        if (WORDS.contains(p)) return p
-        if (userWords.any { it.lowercase(Locale.US) == p }) return p
+        val userSet = userWords.map { it.lowercase(Locale.US) }.toHashSet()
+        val scored = ArrayList<Pair<String, Float>>()
+        val seen = HashSet<String>()
 
-        val pool = (userWords + WORDS).distinct()
-        var best: String? = null
-        var bestScore = -1f
-        for (word in pool) {
+        // Exact crossed-letters match gets the top spot (duplicate consecutive letters are
+        // naturally collapsed by the path, so the scorer handles words like "hello").
+        if (p in userSet || WORDS.contains(p)) scored.add(p to 1.05f)
+        seen.add(p)
+
+        for (word in userWords + WORDS) {
             val w = word.lowercase(Locale.US)
-            if (w.length < 2) continue
-            val score = swipeScore(p, w)
-            if (score > bestScore) {
-                bestScore = score
-                best = word
-            }
+            if (w.length < 2 || !seen.add(w)) continue
+            var score = swipeScore(p, w)
+            if (w in userSet) score += 0.03f
+            if (score >= 0.62f) scored.add(word to score)
         }
-        // Only accept a correction when it is a plausible match; otherwise type raw letters.
-        return if (best != null && bestScore >= 0.62f) best else p
+        scored.sortWith(compareByDescending<Pair<String, Float>> { it.second }.thenBy { it.first.length })
+        val out = scored.take(limit).map { it.first }
+        return if (out.isEmpty()) listOf(p) else out
     }
+
+    /** Backwards-compatible single best swipe word. */
+    fun resolveSwipe(path: String, userWords: List<String>): String =
+        resolveSwipeCandidates(path, userWords, 1).firstOrNull() ?: path
 
     /** Similarity of a swipe path to a word, rewarding prefix and subsequence alignment. */
     private fun swipeScore(path: String, word: String): Float {

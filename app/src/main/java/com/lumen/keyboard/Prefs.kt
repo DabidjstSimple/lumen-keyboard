@@ -210,7 +210,44 @@ data class LumenConfig(
     val swipeTyping: Boolean,
     val autoCaps: Boolean,
     val incognito: Boolean,
-    val phrases: List<String>
+    val phrases: List<String>,
+    /** Show touch-point and registered-key diagnostics over the keyboard. */
+    val debugOverlay: Boolean = false,
+    /** How long a key must be held before long-press actions fire (ms). */
+    val longPressMs: Int = 300,
+    // Corrections
+    val autoCorrect: Boolean = true,
+    val spellCheck: Boolean = true,
+    val grammarCheck: Boolean = true,
+    val offensiveFilter: Boolean = false,
+    // Suggestions
+    val wordSuggestions: Boolean = true,
+    val nextWordSuggestions: Boolean = true,
+    val contactSuggestions: Boolean = false,
+    // Keys
+    val emojiKey: Boolean = true,
+    val commaKey: Boolean = true,
+    val periodKey: Boolean = true,
+    val languageSwitchKey: Boolean = false,
+    // Appearance
+    val keyFont: Int = 0,
+    val emojiSize: Int = 100,
+    // Shortcuts
+    val autoSpaceAfterPunctuation: Boolean = false,
+    val returnToLettersAfterApostrophe: Boolean = true,
+    val longPressSymbols: Boolean = true,
+    val flickDownSymbols: Boolean = false,
+    val flickSensitivity: Int = 5,
+    // Key press
+    val soundVolume: Int = 80,
+    val hapticStrength: Int = 60,
+    val altAppIcon: Boolean = false,
+    // Clipboard
+    val clipHistory: Boolean = true,
+    val clipExpiryMinutes: Int = 60,
+    val clipSuggestions: Boolean = true,
+    val clipDetectInfo: Boolean = true,
+    val clipScreenshots: Boolean = true
 )
 
 class Prefs(context: Context) {
@@ -321,6 +358,124 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("incognito", false)
         set(value) = sp.edit().putBoolean("incognito", value).apply()
 
+    var debugOverlay: Boolean
+        get() = sp.getBoolean("debug_overlay", false)
+        set(value) = sp.edit().putBoolean("debug_overlay", value).apply()
+
+    /** Long-press delay in milliseconds (default 300 ms). */
+    var longPressMs: Int
+        get() = sp.getInt("long_press_ms", DEFAULT_LONG_PRESS_MS).coerceIn(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS)
+        set(value) = sp.edit().putInt("long_press_ms", value.coerceIn(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS)).apply()
+
+    var autoCorrect: Boolean
+        get() = sp.getBoolean("auto_correct", true)
+        set(value) = sp.edit().putBoolean("auto_correct", value).apply()
+
+    var spellCheck: Boolean
+        get() = sp.getBoolean("spell_check", true)
+        set(value) = sp.edit().putBoolean("spell_check", value).apply()
+
+    var grammarCheck: Boolean
+        get() = sp.getBoolean("grammar_check", true)
+        set(value) = sp.edit().putBoolean("grammar_check", value).apply()
+
+    var offensiveFilter: Boolean
+        get() = sp.getBoolean("offensive_filter", false)
+        set(value) = sp.edit().putBoolean("offensive_filter", value).apply()
+
+    var wordSuggestions: Boolean
+        get() = sp.getBoolean("word_suggestions", true)
+        set(value) = sp.edit().putBoolean("word_suggestions", value).apply()
+
+    var nextWordSuggestions: Boolean
+        get() = sp.getBoolean("next_word_suggestions", true)
+        set(value) = sp.edit().putBoolean("next_word_suggestions", value).apply()
+
+    var contactSuggestions: Boolean
+        get() = sp.getBoolean("contact_suggestions", false)
+        set(value) = sp.edit().putBoolean("contact_suggestions", value).apply()
+
+    var emojiKey: Boolean
+        get() = sp.getBoolean("emoji_key", true)
+        set(value) = sp.edit().putBoolean("emoji_key", value).apply()
+
+    var commaKey: Boolean
+        get() = sp.getBoolean("comma_key", true)
+        set(value) = sp.edit().putBoolean("comma_key", value).apply()
+
+    var periodKey: Boolean
+        get() = sp.getBoolean("period_key", true)
+        set(value) = sp.edit().putBoolean("period_key", value).apply()
+
+    var languageSwitchKey: Boolean
+        get() = sp.getBoolean("language_switch_key", false)
+        set(value) = sp.edit().putBoolean("language_switch_key", value).apply()
+
+    /** 0 = system, 1 = rounded, 2 = serif, 3 = monospace. */
+    var keyFont: Int
+        get() = sp.getInt("key_font", 0).coerceIn(0, 3)
+        set(value) = sp.edit().putInt("key_font", value.coerceIn(0, 3)).apply()
+
+    /** Emoji glyph size, 100 = 1.0x. */
+    var emojiSize: Int
+        get() = sp.getInt("emoji_size", DEFAULT_EMOJI_SIZE).coerceIn(MIN_EMOJI_SIZE, MAX_EMOJI_SIZE)
+        set(value) = sp.edit().putInt("emoji_size", value.coerceIn(MIN_EMOJI_SIZE, MAX_EMOJI_SIZE)).apply()
+
+    var autoSpaceAfterPunctuation: Boolean
+        get() = sp.getBoolean("auto_space_punct", false)
+        set(value) = sp.edit().putBoolean("auto_space_punct", value).apply()
+
+    var returnToLettersAfterApostrophe: Boolean
+        get() = sp.getBoolean("apostrophe_letters", true)
+        set(value) = sp.edit().putBoolean("apostrophe_letters", value).apply()
+
+    var longPressSymbols: Boolean
+        get() = sp.getBoolean("long_press_symbols", true)
+        set(value) = sp.edit().putBoolean("long_press_symbols", value).apply()
+
+    var flickDownSymbols: Boolean
+        get() = sp.getBoolean("flick_down_symbols", false)
+        set(value) = sp.edit().putBoolean("flick_down_symbols", value).apply()
+
+    var flickSensitivity: Int
+        get() = sp.getInt("flick_sensitivity", DEFAULT_FLICK).coerceIn(MIN_FLICK, MAX_FLICK)
+        set(value) = sp.edit().putInt("flick_sensitivity", value.coerceIn(MIN_FLICK, MAX_FLICK)).apply()
+
+    /** Sound volume, 0..100. */
+    var soundVolume: Int
+        get() = sp.getInt("sound_volume", DEFAULT_VOLUME).coerceIn(MIN_VOLUME, MAX_VOLUME)
+        set(value) = sp.edit().putInt("sound_volume", value.coerceIn(MIN_VOLUME, MAX_VOLUME)).apply()
+
+    /** Vibration strength, 0..100. */
+    var hapticStrength: Int
+        get() = sp.getInt("haptic_strength", DEFAULT_VIBRATION).coerceIn(MIN_VIBRATION, MAX_VIBRATION)
+        set(value) = sp.edit().putInt("haptic_strength", value.coerceIn(MIN_VIBRATION, MAX_VIBRATION)).apply()
+
+    var altAppIcon: Boolean
+        get() = sp.getBoolean("alt_app_icon", false)
+        set(value) = sp.edit().putBoolean("alt_app_icon", value).apply()
+
+    var clipHistory: Boolean
+        get() = sp.getBoolean("clip_history", true)
+        set(value) = sp.edit().putBoolean("clip_history", value).apply()
+
+    /** Clipboard history expiry in minutes (default 60). Pinned clips never expire. */
+    var clipExpiryMinutes: Int
+        get() = sp.getInt("clip_expiry_min", DEFAULT_CLIP_EXPIRY).coerceIn(MIN_CLIP_EXPIRY, MAX_CLIP_EXPIRY)
+        set(value) = sp.edit().putInt("clip_expiry_min", value.coerceIn(MIN_CLIP_EXPIRY, MAX_CLIP_EXPIRY)).apply()
+
+    var clipSuggestions: Boolean
+        get() = sp.getBoolean("clip_suggestions", true)
+        set(value) = sp.edit().putBoolean("clip_suggestions", value).apply()
+
+    var clipDetectInfo: Boolean
+        get() = sp.getBoolean("clip_detect_info", true)
+        set(value) = sp.edit().putBoolean("clip_detect_info", value).apply()
+
+    var clipScreenshots: Boolean
+        get() = sp.getBoolean("clip_screenshots", true)
+        set(value) = sp.edit().putBoolean("clip_screenshots", value).apply()
+
     var phrases: List<String>
         get() = (sp.getString("phrases", null) ?: DEFAULT_PHRASES.joinToString("\n"))
             .split("\n")
@@ -376,7 +531,35 @@ class Prefs(context: Context) {
             swipeTyping = swipeTyping,
             autoCaps = autoCaps,
             incognito = incognito,
-            phrases = phrases
+            phrases = phrases,
+            debugOverlay = debugOverlay,
+            longPressMs = longPressMs,
+            autoCorrect = autoCorrect,
+            spellCheck = spellCheck,
+            grammarCheck = grammarCheck,
+            offensiveFilter = offensiveFilter,
+            wordSuggestions = wordSuggestions,
+            nextWordSuggestions = nextWordSuggestions,
+            contactSuggestions = contactSuggestions,
+            emojiKey = emojiKey,
+            commaKey = commaKey,
+            periodKey = periodKey,
+            languageSwitchKey = languageSwitchKey,
+            keyFont = keyFont,
+            emojiSize = emojiSize,
+            autoSpaceAfterPunctuation = autoSpaceAfterPunctuation,
+            returnToLettersAfterApostrophe = returnToLettersAfterApostrophe,
+            longPressSymbols = longPressSymbols,
+            flickDownSymbols = flickDownSymbols,
+            flickSensitivity = flickSensitivity,
+            soundVolume = soundVolume,
+            hapticStrength = hapticStrength,
+            altAppIcon = altAppIcon,
+            clipHistory = clipHistory,
+            clipExpiryMinutes = clipExpiryMinutes,
+            clipSuggestions = clipSuggestions,
+            clipDetectInfo = clipDetectInfo,
+            clipScreenshots = clipScreenshots
         )
     }
 
@@ -406,6 +589,24 @@ class Prefs(context: Context) {
         const val MIN_HITBOX = 0
         const val MAX_HITBOX = 16
         const val MAX_PHRASES = 8
+        const val DEFAULT_LONG_PRESS_MS = 300
+        const val MIN_LONG_PRESS_MS = 200
+        const val MAX_LONG_PRESS_MS = 700
+        const val MIN_EMOJI_SIZE = 80
+        const val MAX_EMOJI_SIZE = 140
+        const val DEFAULT_EMOJI_SIZE = 100
+        const val MIN_VIBRATION = 10
+        const val MAX_VIBRATION = 100
+        const val DEFAULT_VIBRATION = 60
+        const val MIN_VOLUME = 10
+        const val MAX_VOLUME = 100
+        const val DEFAULT_VOLUME = 80
+        const val MIN_FLICK = 1
+        const val MAX_FLICK = 10
+        const val DEFAULT_FLICK = 5
+        const val MIN_CLIP_EXPIRY = 5
+        const val MAX_CLIP_EXPIRY = 1440
+        const val DEFAULT_CLIP_EXPIRY = 60
         val DEFAULT_PHRASES = listOf(
             "On my way! 🚗",
             "Sounds good 👍",

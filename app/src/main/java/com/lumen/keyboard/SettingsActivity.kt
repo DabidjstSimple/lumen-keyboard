@@ -373,6 +373,15 @@ class SettingsActivity : AppCompatActivity() {
         phraseCard.addView(addRow, matchLp(top = 2f))
         content.addView(phraseCard, matchLp(bottom = 2f))
 
+        // Debug
+        content.addView(sectionLabel("DEBUG"), matchLp(top = 22f, bottom = 8f))
+        val debugCard = card()
+        debugCard.addView(switchRow("Touch debug overlay", "Show finger touch points and the keys registered on the keyboard", prefs.debugOverlay) {
+            prefs.debugOverlay = it
+            applyConfigChange()
+        })
+        content.addView(debugCard, matchLp(bottom = 2f))
+
         // About
         content.addView(sectionLabel("ABOUT"), matchLp(top = 22f, bottom = 8f))
         val aboutCard = card()
