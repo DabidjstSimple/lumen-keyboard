@@ -193,7 +193,7 @@ The app includes shortcuts to the system input method settings and the keyboard 
 
 - `./gradlew assembleDebug lintDebug` → `BUILD SUCCESSFUL`.
 - Lint: **0 errors**, 53 warnings — 29 `DrawAllocation` in `LumenWidgets.kt` companion views, 18 hardcoded-string (`SetTextI18n`) notices, 2 dependency-update notices, and 4 minor notices (obsolete mipmap qualifier, unused color, custom view constructor, `performClick` accessibility). The main `KeyboardView` canvas has no draw-allocation warnings.
-- APK metadata via `aapt`: package `com.lumen.keyboard`, versionCode 6, versionName 1.4.0, minSdk 26, targetSdk 34, launchable `MainActivity`, IME service `KeyboardService` with `BIND_INPUT_METHOD`.
+- APK metadata via `aapt`: package `com.lumen.keyboard`, versionCode 11, versionName 1.6.0, minSdk 26, targetSdk 34, launcher aliases `MainLauncher` / `AltLauncher` targeting `MainActivity`, IME service `KeyboardService` with `BIND_INPUT_METHOD`.
 - APK signature via `apksigner`: v2 scheme verified (debug keystore).
 - Interactive preview: 119/119 automated checks, 0 errors.
 
